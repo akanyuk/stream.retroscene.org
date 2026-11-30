@@ -1,5 +1,11 @@
 # Repository Guidelines
 
+## Production
+
+The live server runs natively (no Docker) and is documented in `PRODUCTION.md`.
+Read that runbook before changing production; it records the deployed topology,
+service units, drift, and verification steps.
+
 ## Project Overview
 
 A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`). Event branding and the HLS URL are configured in `public_html/const.php`.
@@ -22,7 +28,8 @@ Browser
 
 stream (ffmpeg) ── loops media/mf11.mp4 ── writes HLS ──> hls-data volume
 recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/test-*.mp4
-stats.php ── stream_vsid cookie + var/viewers.json ──> live viewer count
+stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
+             └─ fallback: stream_vsid cookie + var/viewers.json
 ```
 
 - The nginx and PHP services bind-mount the project root to `/opt/www`; nginx sets `root /opt/www/public_html`.
@@ -32,7 +39,7 @@ stats.php ── stream_vsid cookie + var/viewers.json ──> live viewer count
 - `public_html/recordings.php` sets the same variables, scans `rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus media list. Its page-specific click script runs before the footer include.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, shared nav, and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`.
 - `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player` when a player exists, autoplays the live stream (muted), and runs the shared viewer-count polling.
-- `public_html/stats.php` counts live viewers itself: each live-page poll carries `?live=1`, gets a `stream_vsid` cookie, and is recorded in `var/viewers.json`; entries older than 60 seconds are pruned. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
+- `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique HLS client IPs from `logs/access.log`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
 - The `stream` service runs `ffmpeg -re -stream_loop -1` on `media/mf11.mp4`, encodes H.264/AAC at the source resolution, and writes 2-second HLS segments (`hls_time 2`, `hls_list_size 6`, `delete_segments`) to the `hls-data` volume.
 - nginx mounts that volume read-only at `/opt/hls` and serves `/hls/` with HLS MIME types, `Cache-Control: no-cache`, and permissive CORS.
 - The `recorder` service continuously records `http://nginx/hls/main.m3u8` into `/tmp/current.mp4` with `-re -t $RECORD_INTERVAL` (default 3600 seconds), `-c copy`, and `+faststart`. When ffmpeg stops, the loop finalizes the file into `rec/test-YYYY-MM-DD-HH-MM-SS.mp4` and starts the next recording.
@@ -49,7 +56,8 @@ stats.php ── stream_vsid cookie + var/viewers.json ──> live viewer count
 | `public_html/assets/vendor/` | Committed jQuery, Bootstrap, video.js CSS/JS |
 | `public_html/recordings.php` | Archive page script; URL `/recordings` is an nginx rewrite |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
-| `var/` | Runtime viewer-counter state (`viewers.json`) above the docroot; gitignored |
+| `var/` | Fallback viewer-counter state (`viewers.json`) above the docroot; gitignored |
+| `deploy/production/` | Production systemd units; `hls-view-counter.service` |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
 | `docker/php/` | PHP 8.5-FPM image |
 | `docker/nginx/` | nginx image and `config/nginx.conf` |
@@ -137,7 +145,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Template syntax:** `recordings.php` uses alternative control syntax (`if (...): ... else: ... endif;`, `foreach (...): ... endforeach;`).
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
-- **No error-handling framework:** `stats.php` returns a zero count when its state file cannot be opened and does not propagate warnings.
+- **No error-handling framework:** `stats.php` falls back to the page-ping counter when the `hls-view-counter` backend fails, and returns a zero count if its fallback state file cannot be opened; it does not propagate warnings.
 - **Paths and routing:** public URLs are root-absolute (`/cover.css`, `/rec/<file>`, `/recordings`, `/hls/main.m3u8`), so nginx must serve `public_html/` at the domain root. `/rec/` is intentionally excluded from the PHP fallback; `/hls/` comes from the shared volume.
 - **No BOM:** pages and includes are UTF-8 without a BOM; do not reintroduce one before `<?php`.
 - **Formatting:** indentation is mixed; tracked files are executable (`100755`). Match surrounding style and keep diffs small.
@@ -150,7 +158,8 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/recordings.php` | Archive page; `?file=` selection, listing, and swap logic |
 | `public_html/includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
 | `public_html/includes/footer.php` | Shared footer, player init/autoplay, viewer polling, closing tags |
-| `public_html/stats.php` | Live viewer counter (cookie + `var/viewers.json`) |
+| `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
+| `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `public_html/const.php` | Per-event title/header and `hlsUrl` configuration |
 | `public_html/assets/vendor/` | jQuery 3.5.1 slim, Bootstrap 4.5.3, video.js 8.24.2 |
 | `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
@@ -172,14 +181,14 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 - **Docker:** required local runtime; Compose uses `nginx:alpine`, `php:8.5-fpm`, and a locally built `alpine:3.22` + ffmpeg image. The project root mounts at `/opt/www`; `hls-data` mounts at `/hls` (stream) and `/opt/hls` (nginx).
 - **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
-- **PHP settings:** `allow_url_fopen=On` is set in the image; the viewer counter no longer needs remote HTTP. No database, session, mbstring, or `xsl` extension is needed.
+- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, session, mbstring, or `xsl` extension is needed.
 - **Frontend:** fully local assets; no CDN. video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
 - **Autoplay policy:** live playback starts muted; unmuted autoplay would be blocked in most browsers.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
 - **Recorder:** Alpine ffmpeg; it records the HLS stream with `-re -t $RECORD_INTERVAL` (default 3600), `-c copy`, and `+faststart`. It mounts `${WWW_ROOT}/rec` at `/rec`, uses the host `/etc/localtime`, and depends on nginx. It exposes no network port.
 - **Manual rotation:** local-only via `docker compose exec -T recorder /usr/local/bin/record-cut` (wrapped by `make record-cut`). nginx explicitly returns 404 for `/record/*`; there is no HTTP control endpoint.
 - **Automatic rotation:** `ffmpeg -t` stops the current recording after `RECORD_INTERVAL` seconds, the loop saves it, and a new recording starts immediately.
-- **Ports:** nginx publishes port 80. The viewer counter needs no external backend; its state lives in `var/viewers.json`.
+- **Ports:** nginx publishes port 80. Production runs `hls-view-counter` on `127.0.0.1:9966`; Docker local has no such backend and uses the page-ping fallback (`var/viewers.json`).
 - **Package manager:** none for the app. Do not assume `composer install` or `npm install` applies; vendored frontend files are committed directly.
 - **Compose env:** `.env` is ignored; copy it from `.env.example`. `WWW_ROOT` controls the bind-mount source and media path; `RECORD_INTERVAL` is the automatic rotation interval in seconds (default 3600).
 

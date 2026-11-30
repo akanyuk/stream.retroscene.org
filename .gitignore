@@ -11,3 +11,8 @@
 
 # Runtime state for the live viewer counter.
 /var/*
+
+# Staged production binary (built from the external hls-view-counter repo).
+/bin/
+
+PRODUCTION.md
