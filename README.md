@@ -1,27 +1,37 @@
 # stream.retroscene.org
 
-Seasonal live-stream portal for retroscene demo parties: live HLS player, recordings archive, and viewer counter.
+Seasonal live-stream portal for retroscene demo parties: live HLS player, recordings archive, and viewer counter. The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
 
 ## Stack
 
 - PHP 8.5-FPM
 - nginx
+- ffmpeg (local test HLS stream)
+- recorder (hourly fragments; manual cut only from the local host)
 - Docker Compose
+
+All frontend dependencies are committed under `public_html/assets/vendor/` (jQuery 3.5.1 slim, Bootstrap 4.5.3, video.js 8.24.2). The pages make no CDN requests.
 
 ## Layout
 
 ```text
-public_html/            nginx document root
-  index.php             live-stream page
-  recordings/index.php  recordings archive page
-  rec/                  recording media (gitignored; only .gitkeep is tracked)
-  const.php             per-event branding
-  stats.php             viewer-count JSON proxy
-  cover.css             site styles
+public_html/                 nginx document root
+  index.php                  live-stream page
+  recordings.php             recordings archive page (URL: /recordings)
+  includes/header.php        shared head, nav, and <main> opening
+  includes/footer.php        shared footer, player init, viewer polling
+  assets/vendor/             local jQuery, Bootstrap, video.js
+  const.php                  per-event branding and HLS URL
+  stats.php                  viewer-count JSON proxy
+  cover.css                  site styles
   favicon.ico
-  stat.xsl              nginx-rtmp statistics stylesheet
-docker/php/             PHP 8.5-FPM image
-docker/nginx/           nginx image and config
+  stat.xsl                   nginx-rtmp statistics stylesheet
+rec/                         recording media above the docroot (served at /rec/)
+media/mf11.mp4               looping source for the local test stream
+docker/php/                  PHP 8.5-FPM image
+docker/nginx/                nginx image and config
+docker/stream/               ffmpeg image for the looping HLS encoder
+docker/recorder/             hourly ffmpeg recorder and local-only record-cut script
 docker-compose.yml
 Makefile
 ```
@@ -35,28 +45,64 @@ cp .env.example .env
 make up
 ```
 
-Open <http://localhost/>.
+Open <http://localhost/> after a few seconds; the test stream needs a moment to write its first HLS segments. The live player autoplays muted, as required by browser autoplay policies.
 
 ```bash
 make down   # stop containers
 make logs   # follow logs
 make sh     # shell in the PHP container
+make record-cut  # force-save current fragment (local host only)
 make help   # list targets
 ```
+
+## Local test stream
+
+- The `stream` service loops `media/mf11.mp4` (`ffmpeg -stream_loop -1 -re`) and re-encodes it to H.264/AAC.
+- Output is live HLS: 2-second segments, a 6-segment sliding window, written to the shared `hls-data` volume.
+- nginx serves the playlist at `/hls/main.m3u8` and segments at `/hls/segment_*.ts`.
+- Both pages read the URL from `$const['hlsUrl']` (`/hls/main.m3u8`), so the same relative URL works locally and in production.
+- The source is 960×540 and is streamed at native resolution without cropping.
+- Inspect the stream:
+
+```bash
+docker compose logs -f stream
+ffprobe http://localhost/hls/main.m3u8
+curl -I http://localhost/hls/main.m3u8
+```
+
+The production HLS/RTMP ingest is still external; this ffmpeg service is only for local testing.
+
+## Recording control
+
+The `recorder` service continuously records the live HLS stream into a temporary MP4. The current fragment is finalized and a new recording starts automatically **every hour** (`RECORD_INTERVAL=3600` seconds in `.env`; override it if needed).
+
+Manual rotation is available only from the local Docker host:
+
+```bash
+make record-cut
+# rotated: test-2026-11-30-17-41-31.mp4
+```
+
+`make record-cut` runs `docker compose exec -T recorder /usr/local/bin/record-cut`. There is **no HTTP endpoint**: nginx returns `404` for `/record/...`. The manual command is not reachable from the web.
+
+- Files are written to `rec/` and appear in `/recordings` and at `/rec/<file>`.
+- Names use second resolution (`test-YYYY-MM-DD-HH-MM-SS.mp4`) and the host timezone; the recordings page also accepts the older minute form.
+- Automatic rotation uses `ffmpeg -re -t 3600`; the recorder saves the fragment and immediately starts the next one.
+- `RECORD_INTERVAL` is in seconds and defaults to `3600`.
 
 ## Routes
 
 | URL | Served by |
 |---|---|
 | `/` | `public_html/index.php` |
-| `/recordings` | `public_html/recordings/index.php` (`?file=<name>` selects a recording) |
+| `/recordings` | nginx rewrite to `public_html/recordings.php` (`?file=<name>` selects a recording) |
 | `/stats.php` | JSON proxy to `http://127.0.0.1:9966/views`; returns a zero fallback when the backend is down |
-| `/rec/<file>` | static recording media from `public_html/rec/` |
+| `/rec/<file>` | static recording media from `rec/` above the docroot |
+| `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
 | `/stat.xsl` | nginx-rtmp statistics stylesheet |
 
 ## Notes
 
-- Live playback points to the external `https://stream.retroscene.org/hls/main.m3u8`; HLS ingest is not part of this compose stack.
 - The viewer-stats backend on port `9966` is not included, so the badge stays empty locally.
-- Recordings must be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` to render correctly.
+- Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
 - Change the event branding in `public_html/const.php`.

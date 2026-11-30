@@ -1,0 +1,45 @@
+<?php
+if (!isset($const, $activePage)) {
+        http_response_code(404);
+        exit;
+}
+?>
+                </main>
+
+                <footer class="mastfoot mt-auto">
+                        <div class="inner">
+                                <p>retroscene team 2014-2026</p>
+                        </div>
+                </footer>
+        </div>
+
+<script>
+const player = document.getElementById('vid1') ? videojs('vid1') : null;
+
+<?php if ($activePage === 'live'): ?>
+if (player) {
+        player.ready(function () {
+                player.muted(true);
+                var playPromise = player.play();
+                if (playPromise && playPromise.catch) {
+                        playPromise.catch(function () {});
+                }
+        });
+}
+<?php endif; ?>
+
+setInterval(updateNumViewers, 10000);
+updateNumViewers();
+function updateNumViewers() {
+        fetch('/stats.php').then(response => response.json()).then(response => {
+                if (response.streams.main == undefined || response.streams.main == 0) {
+                        document.getElementById("num-viewers").innerHTML = "";
+                } else {
+                        document.getElementById("num-viewers").innerHTML = response.streams.main;
+                }
+        });
+}
+</script>
+
+</body>
+</html>

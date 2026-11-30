@@ -1,4 +1,4 @@
-.PHONY: all up down logs sh help
+.PHONY: all up down logs sh record-cut help
 
 all: up
 
@@ -13,6 +13,9 @@ logs: ## Follow container logs
 
 sh: ## Open a shell in the PHP container
 	docker compose exec php sh
+
+record-cut: ## Force-save the current fragment and start a new one (local only)
+	docker compose exec -T recorder /usr/local/bin/record-cut
 
 help: ## Display available commands
 	@grep -E '^[a-zA-Z_-]+:.*?## .*$$' $(MAKEFILE_LIST) | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
