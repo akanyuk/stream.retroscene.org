@@ -39,7 +39,7 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - `public_html/recordings.php` sets the same variables, scans `rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus media list. Its page-specific click script runs before the footer include.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, shared nav, and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`.
 - `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player` when a player exists, autoplays the live stream (muted), and runs the shared viewer-count polling.
-- `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique HLS client IPs from `logs/access.log`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
+- `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
 - The `stream` service runs `ffmpeg -re -stream_loop -1` on `media/mf11.mp4`, encodes H.264/AAC at the source resolution, and writes 2-second HLS segments (`hls_time 2`, `hls_list_size 6`, `delete_segments`) to the `hls-data` volume.
 - nginx mounts that volume read-only at `/opt/hls` and serves `/hls/` with HLS MIME types, `Cache-Control: no-cache`, and permissive CORS.
 - The `recorder` service continuously records `http://nginx/hls/main.m3u8` into `/tmp/current.mp4` with `-re -t $RECORD_INTERVAL` (default 3600 seconds), `-c copy`, and `+faststart`. When ffmpeg stops, the loop finalizes the file into `rec/test-YYYY-MM-DD-HH-MM-SS.mp4` and starts the next recording.
@@ -57,7 +57,7 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 | `public_html/recordings.php` | Archive page script; URL `/recordings` is an nginx rewrite |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
 | `var/` | Fallback viewer-counter state (`viewers.json`) above the docroot; gitignored |
-| `deploy/production/` | Production systemd units; `hls-view-counter.service` |
+| `deploy/production/` | Production systemd units and the `hls-view-counter` IP+UA patch |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
 | `docker/php/` | PHP 8.5-FPM image |
 | `docker/nginx/` | nginx image and `config/nginx.conf` |
@@ -160,6 +160,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/includes/footer.php` | Shared footer, player init/autoplay, viewer polling, closing tags |
 | `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
+| `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
 | `public_html/const.php` | Per-event title/header and `hlsUrl` configuration |
 | `public_html/assets/vendor/` | jQuery 3.5.1 slim, Bootstrap 4.5.3, video.js 8.24.2 |
 | `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
