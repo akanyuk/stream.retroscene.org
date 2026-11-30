@@ -1,10 +1,15 @@
 <?php
 $const = include(__DIR__.'/const.php');
 $recDir = __DIR__.'/../rec';
+$activeWindow = 5;
 $files = array_values(array_filter(
         array_diff(scandir($recDir), array('.', '..')),
-        function ($f) use ($recDir) {
-                return $f[0] !== '.' && is_file($recDir.'/'.$f);
+        function ($f) use ($recDir, $activeWindow) {
+                if ($f[0] === '.' || !is_file($recDir.'/'.$f)) {
+                        return false;
+                }
+                $mtime = @filemtime($recDir.'/'.$f);
+                return $mtime !== false && (time() - $mtime) >= $activeWindow;
         }
 ));
 
