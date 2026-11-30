@@ -2,6 +2,30 @@
 header('Content-type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
+$backend = @file_get_contents(
+        'http://127.0.0.1:9966/views',
+        false,
+        stream_context_create(array('http' => array('timeout' => 0.5)))
+);
+$backendData = json_decode($backend, true);
+if (
+        is_array($backendData) &&
+        isset($backendData['streams']) &&
+        is_array($backendData['streams'])
+) {
+        $main = isset($backendData['streams']['main'])
+                ? (int) $backendData['streams']['main']
+                : 0;
+        $response = array(
+                'streams' => array('main' => max(0, $main)),
+        );
+        if (isset($backendData['updatedAt'])) {
+                $response['updatedAt'] = (int) $backendData['updatedAt'];
+        }
+        echo json_encode($response);
+        exit;
+}
+
 $viewerWindow = 60;
 $stateDir = __DIR__.'/../var';
 
