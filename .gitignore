@@ -2,6 +2,6 @@
 .idea
 .env
 
-# Recording media is served from public_html/rec but is not stored in git.
-/public_html/rec/*
-!/public_html/rec/.gitkeep
+# Recording media is served from rec/ above the document root and is not stored in git.
+/rec/*
+!/rec/.gitkeep

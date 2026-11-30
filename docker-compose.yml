@@ -6,10 +6,76 @@ services:
       - '80:80'
     volumes:
       - ${WWW_ROOT}:/opt/www
+      - hls-data:/opt/hls:ro
     depends_on:
       - php
+      - stream
   php:
     build:
       context: ./docker/php
     volumes:
       - ${WWW_ROOT}:/opt/www
+  stream:
+    build:
+      context: ./docker/stream
+    command:
+      - -hide_banner
+      - -nostdin
+      - -loglevel
+      - warning
+      - -re
+      - -stream_loop
+      - '-1'
+      - -i
+      - /media/mf11.mp4
+      - -c:v
+      - libx264
+      - -preset
+      - veryfast
+      - -pix_fmt
+      - yuv420p
+      - -g
+      - '60'
+      - -keyint_min
+      - '60'
+      - -sc_threshold
+      - '0'
+      - -bf
+      - '0'
+      - -c:a
+      - aac
+      - -b:a
+      - 128k
+      - -ar
+      - '48000'
+      - -ac
+      - '2'
+      - -f
+      - hls
+      - -hls_time
+      - '2'
+      - -hls_list_size
+      - '6'
+      - -hls_flags
+      - delete_segments+independent_segments
+      - -hls_segment_filename
+      - /hls/segment_%05d.ts
+      - /hls/main.m3u8
+    volumes:
+      - ${WWW_ROOT}/media:/media:ro
+      - hls-data:/hls
+    restart: unless-stopped
+  recorder:
+    build:
+      context: ./docker/recorder
+    environment:
+      - RECORD_INTERVAL=${RECORD_INTERVAL:-3600}
+    volumes:
+      - ${WWW_ROOT}/rec:/rec
+      - /etc/localtime:/etc/localtime:ro
+    depends_on:
+      - nginx
+    restart: unless-stopped
+
+volumes:
+  hls-data:
