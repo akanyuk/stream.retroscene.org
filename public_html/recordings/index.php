@@ -1,8 +1,14 @@
 ﻿<?php
-$const = include('../const.php');
-$files = array_diff(scandir("../rec/"), array('.', '..'));
+$const = include(__DIR__.'/../const.php');
+$recDir = __DIR__.'/../rec';
+$files = array_values(array_filter(
+        array_diff(scandir($recDir), array('.', '..')),
+        function ($f) use ($recDir) {
+                return $f[0] !== '.' && is_file($recDir.'/'.$f);
+        }
+));
 
-if (isset($_GET['file']) && $_GET['file'] && file_exists('../rec/'.$_GET['file'])) {
+if (isset($_GET['file']) && $_GET['file'] && file_exists($recDir.'/'.$_GET['file'])) {
 	$file = $_GET['file'];
 } else {
 	$file = reset($files);

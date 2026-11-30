@@ -1,0 +1,15 @@
+services:
+  nginx:
+    build:
+      context: ./docker/nginx
+    ports:
+      - '80:80'
+    volumes:
+      - ${WWW_ROOT}:/opt/www
+    depends_on:
+      - php
+  php:
+    build:
+      context: ./docker/php
+    volumes:
+      - ${WWW_ROOT}:/opt/www

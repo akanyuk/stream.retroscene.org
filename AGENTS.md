@@ -2,113 +2,148 @@
 
 ## Project Overview
 
-A tiny, hand-written PHP site for the retroscene demo-party live stream. It serves two public pages:
+A small, hand-written PHP site for the retroscene demo-party live stream, now packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`). Event branding is configured in `public_html/const.php`.
 
-- `/` (`index.php`) — live HLS player plus a viewer-count badge.
-- `/recordings` (`recordings/index.php`) — archive player and recording list.
-
-There is no framework, database, authentication, session state, build step, or dependency manager. The event branding is changed by editing `const.php` (currently `DiHalt 2025 Winter`). The site is deployed to a domain root and expects a separately managed nginx-rtmp stack to provide HLS, recordings, and viewer statistics.
+There is no framework, database, authentication, session state, asset build, or Composer/npm dependency. Docker Compose runs nginx and PHP 8.5-FPM; nginx uses `public_html/` as its document root.
 
 ## Architecture & Data Flow
 
-Plain PHP templates render HTML; JavaScript handles live updates and recording switching.
-
 ```text
 Browser
-  ├─ index.php ── include ──> const.php
-  │    └─ fetch /stats.php every 10 s ──> stats.php ── file_get_contents ──> 127.0.0.1:9966/views
-  └─ recordings/index.php ── include ../const.php
-       ├─ scandir("../rec/")        (recordings live outside the repo)
-       ├─ ?file=<name> selection
-       └─ JS swaps <source src="/rec/<file>">, update title/history without reload
+  └─ nginx :80
+       ├─ /, /recordings, /stats.php ──fastcgi──> php:9000 (PHP 8.5-FPM)
+       │     ├─ index.php ── include ──> const.php
+       │     │    └─ fetch /stats.php every 10 s
+       │     └─ recordings/index.php ── scandir ──> public_html/rec/
+       ├─ /rec/<file> ── static files from public_html/rec/
+       └─ /stat.xsl ── static nginx-rtmp statistics stylesheet
+
+stats.php ── file_get_contents ──> http://127.0.0.1:9966/views (external nginx-rtmp service)
 ```
 
-- `index.php` renders a video.js player pointed at `https://stream.retroscene.org/hls/main.m3u8`; inline JS polls `/stats.php` and writes `streams.main` into `#num-viewers`.
-- `recordings/index.php` lists `../rec/` via `scandir`/`array_diff`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus a sidebar. Client-side JS switches recordings via `player.src()`, `load()`, `play()` and `history.pushState`.
-- `stats.php` is a same-origin JSON proxy to the internal nginx-rtmp endpoint `http://127.0.0.1:9966/views`. On failure it returns `{"streams":{"main":0},"error":"..."}` with HTTP 200.
-- `stat.xsl` is the stock nginx-rtmp statistics stylesheet for the `/stat` page. No PHP file references it; the nginx config (not in this repo) wires it up.
-- Production assumptions not represented in code: nginx serves `/hls/`, `/rec/`, and the PHP handler; RTMP ingests and recording file creation happen outside this repository.
+- Both container services bind-mount the project root to `/opt/www`; nginx sets `root /opt/www/public_html`.
+- `public_html/index.php` renders a video.js player pointed at `https://stream.retroscene.org/hls/main.m3u8`; inline JS polls `/stats.php` and writes `streams.main` into `#num-viewers`.
+- `public_html/recordings/index.php` scans `public_html/rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus a media list. Client-side JS swaps the source and updates the title/history without a reload.
+- `public_html/stats.php` is a same-origin JSON proxy to the internal nginx-rtmp endpoint. On failure it returns `{"streams":{"main":0},"error":"..."}` with HTTP 200.
+- `public_html/stat.xsl` is the stock nginx-rtmp statistics stylesheet for the production `/stat` page; no PHP file references it.
+- Production routing reference: `/home/marinov/ai/nginx.conf`. The Docker config mirrors its web routes (`/rec/`, `/stats.php`, static assets) but does not run RTMP/HLS ingest; those remain outside this repository.
+- The nginx config rewrites `/recordings` to `/recordings/index.php`, serves `/rec/` only as static files (`=404` when missing), and sends only existing `*.php` files to PHP-FPM.
 
 ## Key Directories
 
 | Path | Purpose |
 |---|---|
-| `/` (repo root) | Public PHP entry points, config, and static assets |
-| `recordings/` | Archive **page only** (`recordings/index.php`); contains no media |
-| `../rec/` | Recording media directory, sibling of the served root, outside git (ignored via `rec/*`) |
+| `public_html/` | nginx document root; all web-accessible files |
+| `public_html/recordings/` | Archive page only (`index.php`); contains no media |
+| `public_html/rec/` | Recording media, served at `/rec/`; gitignored except `.gitkeep` |
+| `docker/php/` | PHP 8.5-FPM image |
+| `docker/nginx/` | nginx image and `config/nginx.conf` |
+| `Makefile`, `docker-compose.yml`, `.env.example` | Local Docker workflow |
 | `.idea/` | Local IDE configuration, not tracked |
-| `.git/` | Single-branch history (`main` → `origin/main`) |
 
 ## Development Commands
 
-There is nothing to install or build. Edit PHP/CSS directly and lint PHP syntax:
+There is no asset build or dependency installation step. Start the stack:
 
 ```bash
-# Syntax-check one file
-php -l index.php
-
-# Syntax-check every tracked PHP file
-for f in $(git ls-files '*.php'); do php -l "$f"; done
+cp .env.example .env   # first run only
+make up                # docker compose up --build -d
+make logs              # follow logs
+make sh                # shell in the PHP container
+make down              # stop containers
 ```
 
-Run locally with PHP’s built-in server from the repo root:
+Validate compose and PHP syntax:
 
 ```bash
-php -S 127.0.0.1:8080 -t .
-curl -s http://127.0.0.1:8080/            # live page
-curl -s http://127.0.0.1:8080/stats.php   # JSON, zero fallback if :9966 is down
+docker compose config --quiet
+find public_html -name '*.php' -print0 | xargs -0 -n1 php -l
 ```
 
-Caveat: `recordings/index.php` reads `../rec/` relative to the process working directory. For archive-page QA, a sibling `rec/` directory must exist (e.g. create `/path/to/parent/rec/` and add `2025-01-04-15-30.mp4`-style files). Never commit media. Without it, `/recordings` fails on PHP 8 with `TypeError: array_diff(): Argument #1 must be of type array, false given`.
+The host has PHP 8.5 installed; alternatively lint inside the container:
 
-Other repository facts: `README.md` only contains the project title; there is no Composer, npm, Makefile, Docker, or CI configuration. Git remote: `https://github.com/akanyuk/stream.retroscene.org`, branch `main`.
+```bash
+docker compose exec php sh -c 'find /opt/www/public_html -name "*.php" -exec php -l {} \;'
+```
+
+Run without Docker if needed:
+
+```bash
+php -S 127.0.0.1:8080 -t public_html
+```
+
+Paths in the PHP pages use `__DIR__`, so the archive page resolves `public_html/rec/` correctly under both the built-in server and PHP-FPM. `public_html/rec/.gitkeep` keeps the empty media directory present.
+
+Smoke-test routes after changes:
+
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings
+curl -s http://127.0.0.1/stats.php
+```
 
 ## Code Conventions & Common Patterns
 
-- **One-file PHP templates:** PHP bootstrap logic at the top, then HTML, then an inline `<script>` block. Closing `?>` is omitted at end of file.
-- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include('const.php');` (or `include('../const.php')`). Add new shared settings as keys there.
-- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `formatTitle`, `titlePrefix`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`). No namespaces, classes, types, or `strict_types`.
+- **One-file PHP templates:** bootstrap logic at the top, then HTML, then an inline `<script>` block. Closing `?>` is omitted at end of file.
+- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');` (or `__DIR__.'/../const.php'`).
+- **Deterministic filesystem paths:** use `__DIR__` for includes and media paths. Do not reintroduce CWD-relative paths such as `../rec/`.
+- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `formatTitle`, `titlePrefix`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`). No namespaces, classes, types, or `strict_types`.
 - **Template syntax:** `recordings/index.php` uses alternative control syntax (`if (...): ... else: ... endif;`, `foreach (...): ... endforeach;`).
+- **Recording listing:** `array_filter` excludes dotfiles and directories, then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
 - **No error-handling framework:** `stats.php` uses `ob_start()` / `ob_get_clean()` to capture warnings and returns a JSON fallback instead of propagating errors.
-- **Paths:** page URLs and assets are root-absolute (`/cover.css`, `/rec/<file>`, `/recordings`), so the site must be served at a domain root. Filesystem paths are relative to the process/script and assume `../rec/` sits beside the served root.
-- **Dependencies are CDN-only:** jQuery 3.5.1 slim and Bootstrap 4.5.3 are pinned with SRI from jsDelivr/code.jquery.com; video.js is loaded unpinned from `unpkg.com`. `cover.css` is the local Bootstrap “Cover” customization.
-- **Duplication:** `<head>` includes, header/nav, footer, and the viewer-polling script are copied between `index.php` and `recordings/index.php`. Apply shared changes to both (footer years already differ: 2025 vs 2024).
+- **Paths and routing:** page URLs and assets are root-absolute (`/cover.css`, `/rec/<file>`, `/recordings`), so nginx must serve `public_html/` at the domain root. `/rec/` is intentionally excluded from the PHP fallback.
+- **Dependencies are CDN-only:** jQuery 3.5.1 slim and Bootstrap 4.5.3 are pinned with SRI; video.js is loaded unpinned from `unpkg.com`. `cover.css` is the local Bootstrap “Cover” customization.
+- **Duplication:** `<head>` includes, header/nav, footer, and the viewer-polling script are copied between `public_html/index.php` and `public_html/recordings/index.php`. Apply shared changes to both.
 - **Formatting:** indentation is mixed (spaces in `index.php`, tabs/spaces in `recordings/index.php`); tracked files are executable (`100755`). Match surrounding style and keep diffs small.
-- **BOM pitfall:** `recordings/index.php` begins with a UTF-8 BOM before `<?php`. It already emits bytes before PHP output; adding `header()`/`setcookie()` there will break headers.
+- **BOM pitfall:** `public_html/recordings/index.php` begins with a UTF-8 BOM before `<?php`. It already emits bytes before PHP output; adding `header()`/`setcookie()` there will break headers.
 
 ## Important Files
 
 | File | Role |
 |---|---|
-| `index.php` | Live-stream page and viewer-count polling |
-| `recordings/index.php` | Recording listing/player; `?file=` selection and swap logic |
-| `stats.php` | JSON proxy to nginx-rtmp stats at `127.0.0.1:9966/views` |
-| `const.php` | Per-event title/header configuration |
-| `cover.css` | Site styling (Bootstrap Cover plus custom classes) |
-| `stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
-| `favicon.ico` | Site icon |
-| `.gitignore` | Ignores `rec/*` (media) and `.vscode` |
-| `README.md` | Title-only placeholder |
+| `public_html/index.php` | Live-stream page and viewer-count polling |
+| `public_html/recordings/index.php` | Recording listing/player; `?file=` selection and swap logic |
+| `public_html/stats.php` | JSON proxy to nginx-rtmp stats at `127.0.0.1:9966/views` |
+| `public_html/const.php` | Per-event title/header configuration |
+| `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
+| `public_html/stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
+| `public_html/favicon.ico` | Site icon |
+| `docker/nginx/config/nginx.conf` | Web routes, docroot, PHP-FPM upstream, static media |
+| `docker/php/Dockerfile` | PHP 8.5-FPM image and `allow_url_fopen` setting |
+| `docker-compose.yml` | nginx + PHP services and bind mount |
+| `Makefile` | `up`, `down`, `logs`, `sh`, `help` targets |
+| `.env.example` | `COMPOSE_PROJECT_NAME`, `WWW_ROOT` for Compose |
+| `.gitignore` | Ignores `.env`, `.vscode`, and recording media except `.gitkeep` |
 
 ## Runtime/Tooling Preferences
 
-- **PHP:** No declared version constraint. Syntax is old-style (`array()`, `list()`, `include`) and compatible with PHP ≥ 5.4; the local runtime is PHP **8.5.13** (CLI). No Composer/autoloading.
-- **Required PHP behavior:** `allow_url_fopen` must be enabled for `stats.php`. No database, session, mbstring, or `xsl` extension is needed by the code.
-- **Serving:** Any PHP handler can serve the pages. Full functionality assumes nginx + nginx-rtmp on the same host, HLS at `/hls/main.m3u8`, media at `/rec/`, and the stats service at `127.0.0.1:9966`. The nginx/PHP-FPM config and recording pipeline are not in the repo.
-- **Front-end runtime:** Browser needs network access to CDNs and the external HLS URL for full visual/video QA; the HTML renders without them, but the player will not.
-- **Package manager:** None. Do not assume `composer install` or `npm install` applies; adding tooling is a new project decision.
+- **Docker:** required local runtime; Compose file uses `nginx:alpine` and `php:8.5-fpm`. Both mount `${WWW_ROOT}` (default `.`) at `/opt/www`.
+- **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style (`array()`, `list()`, `include`) and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
+- **PHP settings:** `allow_url_fopen=On` is set in the image for `stats.php`. No database, session, mbstring, or `xsl` extension is needed.
+- **Ports:** nginx publishes port 80. The stats backend on `9966` is not part of Compose, so the badge stays empty locally.
+- **Front-end runtime:** CDNs and the external HLS URL need network access for full visual/video QA; the HTML renders without them, but the player will not.
+- **Package manager:** none. Do not assume `composer install` or `npm install` applies; adding tooling is a new project decision.
+- **Compose env:** `.env` is ignored; copy it from `.env.example`. `WWW_ROOT` controls the bind-mount source.
 
 ## Testing & QA
 
-- **No automated tests, linters, or CI exist.** There is no PHPUnit/Pest/Codeception, no `composer.json`, no test directory, and no coverage configuration. Do not claim automated tests passed; the only automated check available is `php -l`.
+- **No automated tests, linters, or CI exist.** There is no PHPUnit/Pest/Codeception, no test directory, and no coverage configuration. The only automated checks are `php -l` and route smoke tests.
 - **Syntax check after edits:**
   ```bash
-  for f in $(git ls-files '*.php'); do php -l "$f"; done
+  find public_html -name '*.php' -print0 | xargs -0 -n1 php -l
+  ```
+- **Docker smoke test after edits:**
+  ```bash
+  make up
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/            # 200
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings  # 200
+  curl -s http://127.0.0.1/stats.php                                    # JSON fallback with streams.main = 0
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   ```
 - **Manual QA checklist:**
-  1. `GET /` → 200; title/header come from `const.php`; player points at `/hls/main.m3u8`; viewer badge is blank when stats return `0`.
-  2. `GET /stats.php` → `application/json`; with no backend it returns `{"streams":{"main":0},"error":""}`.
-  3. `GET /recordings` → lists files from sibling `../rec/`; `?file=<name>` selects the file; clicking a recording swaps the source and updates `document.title`/URL without reload; empty directory shows “No recordings found”.
-  4. Missing `../rec/` is a known failure on PHP 8 (`HTTP 500`), not a valid empty state.
+  1. `/` returns 200; title/header come from `const.php`; player points at `/hls/main.m3u8`; viewer badge is blank when stats return `0`.
+  2. `/recordings` returns 200 directly (nginx rewrite, no redirect) and lists files from `public_html/rec/`; `?file=<name>` selects the file; clicking a recording swaps the source and updates `document.title`/URL without reload; an empty directory shows “No recordings found”.
+  3. To test listing/media locally, place a sample file such as `public_html/rec/2025-01-04-15-30.mp4` and remove it afterward; media is not committed.
+  4. Deleting `public_html/rec/` is a known failure on PHP 8 (`HTTP 500`, `array_diff()` TypeError), not a valid empty state.
 - **Record-name assumption:** `formatName()` expects `<prefix>-YYYY-MM-DD-HH-MM.<ext>`; other names trigger warnings/errors. Coverage expectations are currently none.
