@@ -5,3 +5,6 @@
 # Recording media is served from rec/ above the document root and is not stored in git.
 /rec/*
 !/rec/.gitkeep
+
+/logs/*
+!/logs/.gitkeep
