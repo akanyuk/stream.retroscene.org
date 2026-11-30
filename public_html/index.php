@@ -1,5 +1,5 @@
 <?php 
-        $const = include('const.php');
+        $const = include(__DIR__.'/const.php');
 ?>
 <!DOCTYPE html>
 <html lang="en">
