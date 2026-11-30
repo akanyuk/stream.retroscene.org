@@ -8,3 +8,6 @@
 
 /logs/*
 !/logs/.gitkeep
+
+# Runtime state for the live viewer counter.
+/var/*
