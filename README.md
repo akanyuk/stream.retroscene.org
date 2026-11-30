@@ -28,7 +28,7 @@ public_html/                 nginx document root
   stat.xsl                   nginx-rtmp statistics stylesheet
 rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
-deploy/production/           production systemd units (hls-view-counter)
+deploy/production/           production units, scripts, hls-view-counter patch
 media/mf11.mp4               looping source for the local test stream
 docker/php/                  PHP 8.5-FPM image
 docker/nginx/                nginx image and config
@@ -105,7 +105,7 @@ make record-cut
 
 ## Notes
 
-- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; it counts unique HLS segment clients from `logs/access.log`. If it is not running, `stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
+- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
 - Change the event branding in `public_html/const.php`.

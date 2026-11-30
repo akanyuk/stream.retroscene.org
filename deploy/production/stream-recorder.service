@@ -1,0 +1,22 @@
+[Unit]
+Description=HLS recorder for stream.retroscene.org
+After=nginx.service
+Wants=nginx.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+Environment=HLS_PLAYLIST=/data/stream.retroscene.org/hls/main.m3u8
+Environment=REC_DIR=/data/stream.retroscene.org/rec
+Environment=RECORD_INTERVAL=3600
+Environment=HLS_STALE=20
+Environment=REC_PREFIX=stream
+ExecStart=/usr/local/bin/stream-recorder.sh
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
