@@ -282,10 +282,10 @@ if ($requestMethod === 'POST') {
 
         if ($action === 'save') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
-                $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 100);
+                $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
                 $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
                 if ($titlePrefix === null || $header === null || $footerText === null) {
-                        adminFlash('danger', 'A field is too long (title/header: 100 characters, footer: 200).');
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200).');
                         adminRedirect();
                 }
                 if ($titlePrefix === '' || $header === '') {
@@ -436,8 +436,8 @@ adminPageStart('Stream admin');
                         <input class="form-control" type="text" id="titlePrefix" name="titlePrefix" maxlength="100" required value="<?php echo adminEsc($config['titlePrefix'])?>">
                 </div>
                 <div class="mb-3">
-                        <label class="form-label" for="header">Header</label>
-                        <input class="form-control" type="text" id="header" name="header" maxlength="100" required value="<?php echo adminEsc($config['header'])?>">
+                        <label class="form-label" for="header">Header (HTML allowed)</label>
+                        <textarea class="form-control" id="header" name="header" maxlength="1000" rows="4" required><?php echo adminEsc($config['header'])?></textarea>
                 </div>
                 <div class="mb-3">
                         <label class="form-label" for="footerText">Footer text</label>
