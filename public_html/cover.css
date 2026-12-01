@@ -74,8 +74,8 @@ body {
 .masthead-events img {
   position: relative;
   top: -4px;
-  width: 24px;
-  height: 24px;
+  width: auto;
+  height: 32px;
   vertical-align: middle;
 }
 

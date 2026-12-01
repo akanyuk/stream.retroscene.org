@@ -6,20 +6,32 @@ if (!isset($const, $pageTitle)) {
 $activePage = isset($activePage) ? $activePage : '';
 $viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
 
-$eventsUrl = isset($const['eventsUrl']) ? trim((string) $const['eventsUrl']) : '';
-$eventsIcon = '';
-if ($eventsUrl !== '') {
-        $eventsParts = parse_url($eventsUrl);
+$icon = isset($const['icon']) ? trim((string) $const['icon']) : '';
+$iconLink = isset($const['iconLink']) ? trim((string) $const['iconLink']) : '';
+$iconSrc = '';
+$iconHref = '';
+
+if ($iconLink !== '') {
+        $linkParts = parse_url($iconLink);
         if (
-                is_array($eventsParts) &&
-                isset($eventsParts['scheme'], $eventsParts['host']) &&
-                in_array(strtolower($eventsParts['scheme']), array('http', 'https'), true)
+                is_array($linkParts) &&
+                isset($linkParts['scheme'], $linkParts['host']) &&
+                in_array(strtolower($linkParts['scheme']), array('http', 'https'), true)
         ) {
-                $eventsOrigin = strtolower($eventsParts['scheme']).'://'.$eventsParts['host']
-                        .(isset($eventsParts['port']) ? ':'.$eventsParts['port'] : '');
-                $eventsIcon = $eventsOrigin.'/assets/main/favicon/favicon-32x32.png';
-        } else {
-                $eventsUrl = '';
+                $linkOrigin = strtolower($linkParts['scheme']).'://'.$linkParts['host']
+                        .(isset($linkParts['port']) ? ':'.$linkParts['port'] : '');
+                $iconHref = $iconLink;
+                $iconSrc = $linkOrigin.'/assets/main/favicon/favicon-32x32.png';
+        }
+}
+
+if ($icon !== '') {
+        $iconParts = parse_url($icon);
+        $isRelative = strpos($icon, '/') === 0 && strpos($icon, '//') !== 0;
+        $isHttp = is_array($iconParts) && isset($iconParts['scheme'], $iconParts['host'])
+                && in_array(strtolower($iconParts['scheme']), array('http', 'https'), true);
+        if ($isRelative || $isHttp) {
+                $iconSrc = $icon;
         }
 }
 ?>
@@ -47,7 +59,7 @@ if ($eventsUrl !== '') {
                 <header class="masthead">
                         <div class="inner">
                                 <h3 class="masthead-brand">
-                                        <?php if ($eventsUrl !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($eventsUrl, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($eventsIcon, ENT_QUOTES, 'UTF-8')?>" alt="" width="24" height="24" loading="lazy"></a><?php endif;?><?php echo $const['header']?>
+                                        <?php if ($iconSrc !== ''): ?><?php if ($iconHref !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></a><?php else: ?><span class="masthead-events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></span><?php endif; ?><?php endif; ?><?php echo $const['header']?>
                                 </h3>
                                 <nav class="nav nav-masthead">
                                         <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/"><?php echo $viewingRecording ? 'Live' : 'Live (0)'; ?></a>

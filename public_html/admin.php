@@ -285,19 +285,30 @@ if ($requestMethod === 'POST') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
                 $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
                 $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
-                $eventsUrl = adminCleanText(isset($_POST['eventsUrl']) ? $_POST['eventsUrl'] : '', 300);
-                if ($titlePrefix === null || $header === null || $footerText === null || $eventsUrl === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, events URL: 300).');
+                $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
+                $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
+                if ($titlePrefix === null || $header === null || $footerText === null || $icon === null || $iconLink === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, icon/icon link: 300).');
                         adminRedirect();
                 }
-                if ($eventsUrl !== '') {
-                        $eventsParts = parse_url($eventsUrl);
+                if ($icon !== '') {
+                        $iconParts = parse_url($icon);
+                        $iconIsRelative = strpos($icon, '/') === 0 && strpos($icon, '//') !== 0;
+                        $iconIsHttp = is_array($iconParts) && isset($iconParts['scheme'], $iconParts['host'])
+                                && in_array(strtolower($iconParts['scheme']), array('http', 'https'), true);
+                        if (!$iconIsRelative && !$iconIsHttp) {
+                                adminFlash('danger', 'Icon must be an http(s) URL, a root-relative path, or empty.');
+                                adminRedirect();
+                        }
+                }
+                if ($iconLink !== '') {
+                        $linkParts = parse_url($iconLink);
                         if (
-                                !is_array($eventsParts) ||
-                                !isset($eventsParts['scheme'], $eventsParts['host']) ||
-                                !in_array(strtolower($eventsParts['scheme']), array('http', 'https'), true)
+                                !is_array($linkParts) ||
+                                !isset($linkParts['scheme'], $linkParts['host']) ||
+                                !in_array(strtolower($linkParts['scheme']), array('http', 'https'), true)
                         ) {
-                                adminFlash('danger', 'Events URL must be a valid http(s) URL or empty.');
+                                adminFlash('danger', 'Icon link must be a valid http(s) URL or empty.');
                                 adminRedirect();
                         }
                 }
@@ -309,7 +320,9 @@ if ($requestMethod === 'POST') {
                 $updated['titlePrefix'] = $titlePrefix;
                 $updated['header'] = $header;
                 $updated['footerText'] = $footerText;
-                $updated['eventsUrl'] = $eventsUrl;
+                $updated['icon'] = $icon;
+                $updated['iconLink'] = $iconLink;
+                unset($updated['eventsUrl']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
                         adminRedirect();
@@ -454,13 +467,18 @@ adminPageStart('Stream admin');
                         <textarea class="form-control" id="header" name="header" maxlength="1000" rows="4" required><?php echo adminEsc($config['header'])?></textarea>
                 </div>
                 <div class="mb-3">
-                        <label class="form-label" for="footerText">Footer text</label>
-                        <input class="form-control" type="text" id="footerText" name="footerText" maxlength="200" value="<?php echo adminEsc($config['footerText'])?>">
+                        <label class="form-label" for="icon">Icon</label>
+                        <input class="form-control" type="text" id="icon" name="icon" maxlength="300" placeholder="https://example.org/icon.png" value="<?php echo adminEsc(isset($config['icon']) ? $config['icon'] : '')?>">
+                        <div class="form-text">Image URL or root-relative path; shown 32 px high, proportionally, before the header.</div>
                 </div>
                 <div class="mb-3">
-                        <label class="form-label" for="eventsUrl">Events URL</label>
-                        <input class="form-control" type="url" id="eventsUrl" name="eventsUrl" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['eventsUrl']) ? $config['eventsUrl'] : '')?>">
-                        <div class="form-text">Shown as a small icon after the header; leave empty to hide it.</div>
+                        <label class="form-label" for="iconLink">Icon link</label>
+                        <input class="form-control" type="url" id="iconLink" name="iconLink" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>">
+                        <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="footerText">Footer text</label>
+                        <input class="form-control" type="text" id="footerText" name="footerText" maxlength="200" value="<?php echo adminEsc($config['footerText'])?>">
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>

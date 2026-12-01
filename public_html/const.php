@@ -3,7 +3,8 @@ $const = array(
         'titlePrefix' => 'DiHalt 2025 Winter',
         'header' => 'DiHalt 2025 Winter',
         'footerText' => 'retroscene team 2014-2026',
-        'eventsUrl' => '',
+        'icon' => '',
+        'iconLink' => '',
         'hlsUrl' => '/hls/main.m3u8',
         'chatEventsUrl' => 'https://events.retroscene.org',
         'chatEnabled' => false,
@@ -16,10 +17,13 @@ $configFile = __DIR__.'/../site-config.php';
 if (is_file($configFile)) {
         $siteConfig = @include $configFile;
         if (is_array($siteConfig)) {
-                foreach (array('titlePrefix', 'header', 'footerText', 'eventsUrl', 'chatEventsUrl') as $key) {
+                foreach (array('titlePrefix', 'header', 'footerText', 'icon', 'iconLink', 'chatEventsUrl') as $key) {
                         if (isset($siteConfig[$key]) && is_string($siteConfig[$key])) {
                                 $const[$key] = $siteConfig[$key];
                         }
+                }
+                if ($const['iconLink'] === '' && isset($siteConfig['eventsUrl']) && is_string($siteConfig['eventsUrl'])) {
+                        $const['iconLink'] = $siteConfig['eventsUrl'];
                 }
                 if (isset($siteConfig['chatEnabled'])) {
                         $const['chatEnabled'] = (bool) $siteConfig['chatEnabled'];
