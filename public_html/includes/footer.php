@@ -33,14 +33,18 @@ if (player) {
 setInterval(updateNumViewers, 10000);
 updateNumViewers();
 function updateNumViewers() {
-        var statsUrl = document.body.getAttribute('data-viewing') === 'recording' ? '/stats.php' : liveStatsUrl;
-        fetch(statsUrl).then(response => response.json()).then(response => {
-                if (response.streams.main == undefined || response.streams.main == 0) {
-                        document.getElementById("num-viewers").innerHTML = "";
-                } else {
-                        document.getElementById("num-viewers").innerHTML = response.streams.main;
+        if (document.body.getAttribute('data-viewing') === 'recording') {
+                return;
+        }
+        fetch(liveStatsUrl).then(response => response.json()).then(response => {
+                var status = document.getElementById('stream-status');
+                if (!status) {
+                        return;
                 }
-        });
+                var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
+                status.className = 'stream-status is-live';
+                status.textContent = 'live: ' + count;
+        }).catch(function () {});
 }
 </script>
 <?php if ($activePage === 'live'): ?>

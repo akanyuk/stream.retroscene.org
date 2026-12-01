@@ -38,6 +38,7 @@ include __DIR__.'/includes/header.php';
 ?>
                         <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
                                 <div class="live-video">
+                                        <div id="stream-status" class="stream-status <?php echo $viewingRecording ? 'is-rec' : 'is-live'; ?>" aria-live="polite"><?php echo $viewingRecording ? 'rec: '.htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8') : 'live: 0'; ?></div>
                                         <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
 <?php if ($viewingRecording): ?>
                                                 <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
