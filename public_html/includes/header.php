@@ -5,6 +5,23 @@ if (!isset($const, $pageTitle)) {
 }
 $activePage = isset($activePage) ? $activePage : '';
 $viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
+
+$eventsUrl = isset($const['eventsUrl']) ? trim((string) $const['eventsUrl']) : '';
+$eventsIcon = '';
+if ($eventsUrl !== '') {
+        $eventsParts = parse_url($eventsUrl);
+        if (
+                is_array($eventsParts) &&
+                isset($eventsParts['scheme'], $eventsParts['host']) &&
+                in_array(strtolower($eventsParts['scheme']), array('http', 'https'), true)
+        ) {
+                $eventsOrigin = strtolower($eventsParts['scheme']).'://'.$eventsParts['host']
+                        .(isset($eventsParts['port']) ? ':'.$eventsParts['port'] : '');
+                $eventsIcon = $eventsOrigin.'/assets/main/favicon/favicon-32x32.png';
+        } else {
+                $eventsUrl = '';
+        }
+}
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -30,7 +47,7 @@ $viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
                 <header class="masthead">
                         <div class="inner">
                                 <h3 class="masthead-brand">
-                                        <?php echo $const['header']?>
+                                        <?php echo $const['header']?><?php if ($eventsUrl !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($eventsUrl, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($eventsIcon, ENT_QUOTES, 'UTF-8')?>" alt="" width="16" height="16" loading="lazy"></a><?php endif;?>
                                 </h3>
                                 <nav class="nav nav-masthead">
                                         <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/"><?php echo $viewingRecording ? 'Live' : 'Live (0)'; ?></a>

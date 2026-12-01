@@ -13,8 +13,8 @@
   var NEAR_BOTTOM_PX = 48;
   var MAX_LENGTH = 256;
   var MESSAGE_COLORS = [
-    '#ff6b6b', '#ffb347', '#ffe066', '#7bed9f',
-    '#4dd0e1', '#b388ff', '#ff79c6', '#64ffda'
+    '#ff5c5c', '#ffb74d', '#ffe94d', '#69f0ae',
+    '#40c4ff', '#c792ff', '#ff6ec7', '#5effe3'
   ];
   var AUTH_TIMEOUT = 5000;
   var STATUS_TIMEOUT = 6000;
