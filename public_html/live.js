@@ -60,7 +60,7 @@
       status.textContent = 'rec: ' + link.getAttribute('data-title');
     } else {
       status.className = 'stream-status is-live';
-      status.textContent = 'live: 0';
+      status.textContent = 'live (0)';
     }
   }
 

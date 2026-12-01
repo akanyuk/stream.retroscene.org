@@ -38,14 +38,18 @@ include __DIR__.'/includes/header.php';
 ?>
                         <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
                                 <div class="live-video">
-                                        <div id="stream-status" class="stream-status <?php echo $viewingRecording ? 'is-rec' : 'is-live'; ?>" aria-live="polite"><?php echo $viewingRecording ? 'rec: '.htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8') : 'live: 0'; ?></div>
-                                        <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
+                                        <div class="video-bar">
+                                                <div id="stream-status" class="stream-status <?php echo $viewingRecording ? 'is-rec' : 'is-live'; ?>" aria-live="polite"><?php echo $viewingRecording ? 'rec: '.htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8') : 'live (0)'; ?></div>
+                                        </div>
+                                        <div class="video-frame">
+                                                <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
 <?php if ($viewingRecording): ?>
-                                                <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
+                                                        <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
 <?php else: ?>
-                                                <source src="<?php echo $const['hlsUrl']?>" type="application/x-mpegURL">
+                                                        <source src="<?php echo $const['hlsUrl']?>" type="application/x-mpegURL">
 <?php endif; ?>
-                                        </video-js>
+                                                </video-js>
+                                        </div>
                                 </div>
 <?php if ($const['chatEnabled']): ?>
                                 <div class="live-chat">

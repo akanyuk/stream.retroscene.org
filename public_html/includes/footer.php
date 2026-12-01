@@ -43,7 +43,7 @@ function updateNumViewers() {
                 }
                 var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
                 status.className = 'stream-status is-live';
-                status.textContent = 'live: ' + count;
+                status.textContent = 'live (' + count + ')';
         }).catch(function () {});
 }
 </script>

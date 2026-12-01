@@ -98,6 +98,8 @@ function chatTextLength(string $text): ?int {
  */
 function chatSanitizeText(string $text): string {
         $text = preg_replace('/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/', '', $text);
+        // Collapse runs of blank lines (including whitespace-only lines) to one.
+        $text = preg_replace('/\n[ \t]*(?:\n[ \t]*)+/', "\n\n", is_string($text) ? $text : '');
         return trim(is_string($text) ? $text : '');
 }
 
