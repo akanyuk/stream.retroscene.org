@@ -54,12 +54,19 @@ assert_same(
     chatStoreDir()
 );
 
-// A missing store is an empty store with a fresh epoch, not an error.
+// A missing store is an empty store with the constant epoch 'empty'.
 $emptyDir = $root . '/empty';
 mkdir($emptyDir, 0775, true);
 $empty = chatStoreRead($emptyDir, 1000);
 assert_same('missing store is empty', [], $empty['messages']);
-assert_same('missing store returns a fresh 32 hex epoch', 1, preg_match('/^[0-9a-f]{32}$/', $empty['epoch']));
+assert_same('missing store returns the empty epoch', 'empty', $empty['epoch']);
+assert_same('missing store epoch is stable across reads', 'empty', chatStoreRead($emptyDir, 1001)['epoch']);
+$emptyAppend = chatStoreAppend($emptyDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'first', 'posted' => 1000], 1000);
+assert_same('append into a fresh store assigns id 1', 1, $emptyAppend['id']);
+$emptyAfterAppend = chatStoreRead($emptyDir, 1000);
+assert_same('store epoch changes from empty after append', true, $emptyAfterAppend['epoch'] !== 'empty');
+assert_same('store epoch is 32 hex after append', 1, preg_match('/^[0-9a-f]{32}$/', $emptyAfterAppend['epoch']));
+assert_same('store epoch is stable after append', $emptyAfterAppend['epoch'], chatStoreRead($emptyDir, 1001)['epoch']);
 
 // Unreadable log: fail closed and never overwrite the path.
 $brokenDir = $root . '/broken';

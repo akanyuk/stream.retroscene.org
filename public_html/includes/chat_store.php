@@ -35,7 +35,8 @@ function chatStoreDir(): string {
  * Reads the message log, dropping expired records and capping the result.
  *
  * Returns ['epoch' => string, 'messages' => [...]], ordered by id ascending.
- * A missing store is an empty store with a fresh epoch. Returns false when
+ * A missing store is an empty store with the constant epoch 'empty'.
+ * Returns false when
  * state.json or messages.jsonl exists but cannot be read or parsed as a whole.
  */
 function chatStoreRead(string $dir, int $now): array|false {
@@ -53,7 +54,7 @@ function chatStoreRead(string $dir, int $now): array|false {
         $messages = array_slice($messages, -CHAT_MAX_MESSAGES);
     }
     return [
-        'epoch' => $state === null ? chatStoreNewEpoch() : $state['epoch'],
+        'epoch' => $state === null ? 'empty' : $state['epoch'],
         'messages' => $messages,
     ];
 }
