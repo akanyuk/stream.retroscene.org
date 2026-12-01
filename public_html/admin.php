@@ -27,6 +27,7 @@ function adminPageStart($title) {
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
         <link href="/cover.css" rel="stylesheet">
         <style>
+                html { background-color: transparent; }
                 body.admin-body { display: block; text-align: left; box-shadow: none; background-image: none; }
                 .admin-wrap { max-width: 56em; margin: 0 auto; padding: 2rem 1rem 4rem; }
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
@@ -43,6 +44,40 @@ function adminPageStart($title) {
 function adminPageEnd() {
         ?>
 </div>
+<script>
+(function () {
+        var key = 'streamAdminScrollY';
+        document.addEventListener('submit', function (event) {
+                var form = event.target;
+                if (!form || !form.hasAttribute('data-keep-scroll') || event.defaultPrevented) {
+                        return;
+                }
+                try {
+                        sessionStorage.setItem(key, String(window.scrollY));
+                } catch (error) {}
+        }, false);
+
+        var restore = null;
+        try {
+                restore = sessionStorage.getItem(key);
+                if (restore !== null) {
+                        sessionStorage.removeItem(key);
+                }
+        } catch (error) {}
+        if (restore !== null) {
+                var top = parseInt(restore, 10);
+                if (!isNaN(top)) {
+                        window.addEventListener('load', function () {
+                                try {
+                                        window.scrollTo({ top: top, left: 0, behavior: 'instant' });
+                                } catch (error) {
+                                        window.scrollTo(0, top);
+                                }
+                        });
+                }
+        }
+})();
+</script>
 </body>
 </html>
 <?php
@@ -490,7 +525,7 @@ adminPageStart('Stream admin');
 <?php else: ?>
         <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
                 <p class="text-white-50 mb-0"><?php echo count($files)?> recording(s), <?php echo adminEsc(adminFormatSize($totalSize))?> total.</p>
-                <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
                         <input type="hidden" name="action" value="delete_all">
                         <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                         <button class="btn btn-sm btn-danger" type="submit">Delete all (<?php echo count($files)?>)</button>
@@ -513,7 +548,7 @@ adminPageStart('Stream admin');
                                 </td>
                                 <td class="text-end"><?php echo adminEsc(adminFormatSize($f['size']))?></td>
                                 <td class="text-end">
-                                        <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete this recording? This cannot be undone.')">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete this recording? This cannot be undone.')">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                                                 <input type="hidden" name="file" value="<?php echo adminEsc($f['name'])?>">
@@ -548,7 +583,7 @@ adminPageStart('Stream admin');
 <?php else: ?>
         <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
                 <p class="text-white-50 mb-0">Latest <?php echo count($chatMessages)?> message(s), newest first.</p>
-                <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete all chat messages?')">
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete all chat messages?')">
                         <input type="hidden" name="action" value="chat_clear">
                         <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                         <button class="btn btn-sm btn-danger" type="submit">Clear chat</button>
@@ -576,7 +611,7 @@ adminPageStart('Stream admin');
 <?php endif; ?>
                                 </td>
                                 <td class="text-end">
-                                        <form method="post" action="/admin" class="m-0">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll>
                                                 <input type="hidden" name="action" value="chat_delete">
                                                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                                                 <input type="hidden" name="id" value="<?php echo (int) $m['id']?>">
