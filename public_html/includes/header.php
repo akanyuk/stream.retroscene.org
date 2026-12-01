@@ -31,7 +31,6 @@ $viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
                         <div class="inner">
                                 <h3 class="masthead-brand">
                                         <?php echo htmlspecialchars($const['header'], ENT_QUOTES, 'UTF-8')?>
-                                        <span id="num-viewers" class="badge text-bg-primary badge-viewers" title="Viewers count"></span>
                                 </h3>
                                 <nav class="nav nav-masthead">
                                         <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/">Live</a>

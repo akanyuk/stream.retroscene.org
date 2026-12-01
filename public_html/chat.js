@@ -12,6 +12,10 @@
   var POLL_HIDDEN = 10000;
   var NEAR_BOTTOM_PX = 48;
   var MAX_LENGTH = 256;
+  var MESSAGE_COLORS = [
+    '#ff8a80', '#ffd180', '#ffff8d', '#b9f6ca',
+    '#80d8ff', '#b388ff', '#ff80ab', '#a7ffeb'
+  ];
   var AUTH_TIMEOUT = 5000;
   var STATUS_TIMEOUT = 6000;
 
@@ -110,6 +114,20 @@
     }
   }
 
+  /**
+   * Stable 8-colour palette keyed by the author name, so a nickname keeps the
+   * same message colour across visits and browsers.
+   */
+  function messageColor(name) {
+    var text = String(name || 'anonymous');
+    var hash = 2166136261;
+    for (var i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return MESSAGE_COLORS[hash % MESSAGE_COLORS.length];
+  }
+
   function fillMessageBody(element, record) {
     var body = element.querySelector('.chat-message-body');
     if (!body) {
@@ -117,10 +135,12 @@
     }
     if (record.deleted) {
       element.classList.add('tombstone');
+      body.style.color = '';
       body.textContent = 'Message deleted by moderator';
       return;
     }
     element.classList.remove('tombstone');
+    body.style.color = messageColor(record.name);
     body.textContent = '';
     body.appendChild(parseLinks(record.text == null ? '' : record.text));
   }
@@ -151,6 +171,7 @@
 
     var body = document.createElement('div');
     body.className = 'chat-message-body';
+    body.style.color = messageColor(record.name);
     element.appendChild(body);
     fillMessageBody(element, record);
 

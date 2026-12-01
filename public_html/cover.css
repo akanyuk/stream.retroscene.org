@@ -88,18 +88,29 @@ body {
   border-bottom-color: #fff;
 }
 
+.nav-masthead #nav-live {
+  color: #ff4d5e;
+}
+
+.nav-masthead #nav-live:hover,
+.nav-masthead #nav-live:focus {
+  color: #ff7b87;
+  border-bottom-color: rgba(255, 77, 94, .5);
+}
+
+.nav-masthead #nav-live.active {
+  color: #ff4d5e;
+  border-bottom-color: #ff4d5e;
+}
+
 .nav-masthead .nav-link-hls {
-  color: rgba(200, 0, 0, .8);
+  color: #0a58ca;
 }
 
 .nav-masthead .nav-link-hls:hover,
 .nav-masthead .nav-link-hls:focus {
-  border-bottom-color: rgba(255, 0, 0, .25);
-}
-
-.masthead-brand .badge-viewers {
-  font-size: small;
-  vertical-align: top;
+  color: #3d7ee0;
+  border-bottom-color: rgba(10, 88, 202, .5);
 }
 
 /*
@@ -123,8 +134,33 @@ main.inner.cover {
 }
 
 .live-video {
+  position: relative;
   flex: 2 1 0;
   min-width: 0;
+}
+
+.stream-status {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 2;
+  padding: .15rem .5rem;
+  font-size: .8rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: #fff;
+  text-shadow: none;
+  white-space: nowrap;
+  border-radius: .25rem;
+  pointer-events: none;
+}
+
+.stream-status.is-live {
+  background-color: #dc3545;
+}
+
+.stream-status.is-rec {
+  background-color: #0a58ca;
 }
 
 .live-layout-no-chat .live-video {
@@ -257,6 +293,7 @@ main.inner.cover {
 
 .chat-message.tombstone .chat-message-body {
   color: rgba(255, 255, 255, .4);
+  font-size: .85em;
   font-style: italic;
 }
 

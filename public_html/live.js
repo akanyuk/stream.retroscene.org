@@ -50,6 +50,20 @@
       : config.liveTitle;
   }
 
+  function setStatus(recording, link) {
+    var status = document.getElementById('stream-status');
+    if (!status) {
+      return;
+    }
+    if (recording && link) {
+      status.className = 'stream-status is-rec';
+      status.textContent = 'rec: ' + link.getAttribute('data-title');
+    } else {
+      status.className = 'stream-status is-live';
+      status.textContent = 'live: 0';
+    }
+  }
+
   function hidePanel() {
     if (!panel || !window.bootstrap || !window.bootstrap.Offcanvas) {
       return;
@@ -69,6 +83,7 @@
 
   function playLive(pushState) {
     startPlayback({ src: config.url, type: 'application/x-mpegURL' });
+    setStatus(false);
     setNav(false);
     setTitle(false);
     if (pushState) {
@@ -82,6 +97,7 @@
       return false;
     }
     startPlayback({ src: '/rec/' + encodeURIComponent(file), type: 'video/mp4' });
+    setStatus(true, link);
     setNav(true);
     setTitle(true, link);
     links.forEach(function (item) {
@@ -120,12 +136,14 @@
   // The server already rendered the recording source for a valid ?file= link.
   var initial = window.streamInitialFile || null;
   if (initial && byFile[initial]) {
+    setStatus(true, byFile[initial]);
     setNav(true);
     setTitle(true, byFile[initial]);
     links.forEach(function (item) {
       item.classList.toggle('active', item === byFile[initial]);
     });
   } else {
+    setStatus(false);
     setNav(false);
     setTitle(false);
   }
