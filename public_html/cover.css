@@ -72,8 +72,10 @@ body {
 }
 
 .masthead-events img {
-  width: 16px;
-  height: 16px;
+  position: relative;
+  top: -6px;
+  width: 24px;
+  height: 24px;
   vertical-align: middle;
 }
 
