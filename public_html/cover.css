@@ -64,6 +64,19 @@ body {
   text-align: left;
 }
 
+.masthead-events {
+  display: inline-block;
+  margin-left: .4rem;
+  line-height: 1;
+  vertical-align: middle;
+}
+
+.masthead-events img {
+  width: 16px;
+  height: 16px;
+  vertical-align: middle;
+}
+
 .nav-masthead {
   display: flex;
   align-items: center;

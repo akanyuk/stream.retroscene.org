@@ -7,6 +7,8 @@ return array(
         // May contain HTML; it is rendered as-is in the public header.
         'header' => 'DiHalt 2025 Winter',
         'footerText' => 'retroscene team 2014-2026',
+        // Optional events site link; a small icon appears after the header.
+        'eventsUrl' => '',
         'chatEnabled' => false,
         'chatSsoSecret' => '',
 );

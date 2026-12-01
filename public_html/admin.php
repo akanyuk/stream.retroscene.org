@@ -284,9 +284,21 @@ if ($requestMethod === 'POST') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
                 $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
                 $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
-                if ($titlePrefix === null || $header === null || $footerText === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200).');
+                $eventsUrl = adminCleanText(isset($_POST['eventsUrl']) ? $_POST['eventsUrl'] : '', 300);
+                if ($titlePrefix === null || $header === null || $footerText === null || $eventsUrl === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, events URL: 300).');
                         adminRedirect();
+                }
+                if ($eventsUrl !== '') {
+                        $eventsParts = parse_url($eventsUrl);
+                        if (
+                                !is_array($eventsParts) ||
+                                !isset($eventsParts['scheme'], $eventsParts['host']) ||
+                                !in_array(strtolower($eventsParts['scheme']), array('http', 'https'), true)
+                        ) {
+                                adminFlash('danger', 'Events URL must be a valid http(s) URL or empty.');
+                                adminRedirect();
+                        }
                 }
                 if ($titlePrefix === '' || $header === '') {
                         adminFlash('danger', 'Title prefix and header cannot be empty.');
@@ -296,6 +308,7 @@ if ($requestMethod === 'POST') {
                 $updated['titlePrefix'] = $titlePrefix;
                 $updated['header'] = $header;
                 $updated['footerText'] = $footerText;
+                $updated['eventsUrl'] = $eventsUrl;
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
                         adminRedirect();
@@ -442,6 +455,11 @@ adminPageStart('Stream admin');
                 <div class="mb-3">
                         <label class="form-label" for="footerText">Footer text</label>
                         <input class="form-control" type="text" id="footerText" name="footerText" maxlength="200" value="<?php echo adminEsc($config['footerText'])?>">
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="eventsUrl">Events URL</label>
+                        <input class="form-control" type="url" id="eventsUrl" name="eventsUrl" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['eventsUrl']) ? $config['eventsUrl'] : '')?>">
+                        <div class="form-text">Shown as a small icon after the header; leave empty to hide it.</div>
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
