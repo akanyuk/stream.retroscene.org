@@ -27,7 +27,7 @@ function adminPageStart($title) {
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
         <link href="/cover.css" rel="stylesheet">
         <style>
-                body.admin-body { display: block; text-align: left; }
+                body.admin-body { display: block; text-align: left; box-shadow: none; background-image: none; }
                 .admin-wrap { max-width: 56em; margin: 0 auto; padding: 2rem 1rem 4rem; }
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
                 .admin-card .form-control { max-width: 34em; }
@@ -135,8 +135,8 @@ function adminTakeFlash() {
         return $flash;
 }
 
-function adminRedirect() {
-        header('Location: /admin', true, 303);
+function adminRedirect($location = '/admin') {
+        header('Location: '.$location, true, 303);
         exit;
 }
 
@@ -257,7 +257,6 @@ if ($requestMethod === 'POST') {
                                 'last_activity' => time(),
                                 'csrf' => bin2hex(random_bytes(32)),
                         );
-                        adminFlash('success', 'Logged in.');
                         adminRedirect();
                 }
                 sleep(1);
@@ -276,7 +275,7 @@ if ($requestMethod === 'POST') {
 
         if ($action === 'logout') {
                 adminDestroySession();
-                adminRedirect();
+                adminRedirect('/');
         }
 
         if ($action === 'save') {
@@ -407,7 +406,14 @@ adminPageStart('Stream admin');
 <?php if (empty($files)): ?>
         <p>No recordings.</p>
 <?php else: ?>
-        <p class="text-white-50"><?php echo count($files)?> recording(s), <?php echo adminEsc(adminFormatSize($totalSize))?> total.</p>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                <p class="text-white-50 mb-0"><?php echo count($files)?> recording(s), <?php echo adminEsc(adminFormatSize($totalSize))?> total.</p>
+                <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
+                        <input type="hidden" name="action" value="delete_all">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm btn-danger" type="submit">Delete all (<?php echo count($files)?>)</button>
+                </form>
+        </div>
         <table class="table table-dark table-sm align-middle">
                 <thead>
                         <tr>
@@ -436,11 +442,6 @@ adminPageStart('Stream admin');
 <?php endforeach;?>
                 </tbody>
         </table>
-        <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
-                <input type="hidden" name="action" value="delete_all">
-                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                <button class="btn btn-danger" type="submit">Delete all (<?php echo count($files)?>)</button>
-        </form>
 <?php endif; ?>
 </section>
 <?php
