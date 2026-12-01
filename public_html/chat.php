@@ -11,6 +11,7 @@
 $const = include __DIR__.'/const.php';
 require __DIR__.'/includes/chat_token.php';
 require __DIR__.'/includes/chat_store.php';
+require __DIR__.'/includes/chat_http.php';
 
 const CHAT_COOKIE = 'stream_chat';
 const CHAT_COOKIE_TTL = 86400;
@@ -36,39 +37,10 @@ function chatRespond(int $status, array $payload): void {
 }
 
 /**
- * Scheme of the current request, used for the origin and cookie checks.
- */
-function chatRequestScheme(): string {
-        $https = isset($_SERVER['HTTPS']) ? (string) $_SERVER['HTTPS'] : '';
-        return ($https !== '' && strcasecmp($https, 'off') !== 0) ? 'https' : 'http';
-}
-
-/**
- * The origin this request was addressed to.
- */
-function chatCurrentOrigin(): string {
-        $host = isset($_SERVER['HTTP_HOST']) ? (string) $_SERVER['HTTP_HOST'] : '';
-        return chatRequestScheme().'://'.$host;
-}
-
-/**
- * True only for a request that carries this origin and the XHR marker.
- * A missing Origin is treated as foreign.
- */
-function chatIsSameOrigin(): bool {
-        $origin = isset($_SERVER['HTTP_ORIGIN']) ? (string) $_SERVER['HTTP_ORIGIN'] : '';
-        $requestedWith = isset($_SERVER['HTTP_X_REQUESTED_WITH']) ? (string) $_SERVER['HTTP_X_REQUESTED_WITH'] : '';
-        if ($origin === '' || strcasecmp($requestedWith, 'XMLHttpRequest') !== 0) {
-                return false;
-        }
-        return strcasecmp($origin, chatCurrentOrigin()) === 0;
-}
-
-/**
  * Rejects the request with 403 unless it is a same-origin XHR.
  */
 function chatRequireSameOrigin(): void {
-        if (!chatIsSameOrigin()) {
+        if (!chatIsSameOrigin($_SERVER)) {
                 chatRespond(403, array('error' => 'Forbidden'));
         }
 }
@@ -86,6 +58,11 @@ function chatRequirePost(): void {
  * Decodes the JSON request body, or answers 400 and exits.
  */
 function chatJsonBody(): array {
+        // Reject an oversized declared body before reading it into memory.
+        if (isset($_SERVER['CONTENT_LENGTH']) && is_numeric($_SERVER['CONTENT_LENGTH'])
+                && (int) $_SERVER['CONTENT_LENGTH'] > CHAT_MAX_BODY) {
+                chatRespond(400, array('error' => 'Invalid request'));
+        }
         $raw = file_get_contents('php://input');
         if ($raw === false || strlen($raw) > CHAT_MAX_BODY) {
                 chatRespond(400, array('error' => 'Invalid request'));
@@ -182,22 +159,7 @@ case 'history':
         if ($data === false) {
                 chatRespond(503, array('error' => 'Chat storage is unavailable'));
         }
-        $messages = array();
-        $deleted = array();
-        foreach ($data['messages'] as $message) {
-                if (!empty($message['deleted'])) {
-                        $deleted[] = (int) $message['id'];
-                }
-                if ((int) $message['id'] > $afterId) {
-                        $messages[] = $message;
-                }
-        }
-        chatRespond(200, array(
-                'enabled' => true,
-                'epoch' => (string) $data['epoch'],
-                'messages' => $messages,
-                'deleted' => $deleted,
-        ));
+        chatRespond(200, chatHistoryPayload($data, $afterId));
         break;
 
 case 'auth':
@@ -230,7 +192,7 @@ case 'auth':
         setcookie(CHAT_COOKIE, $cookie, array(
                 'expires' => $expires,
                 'path' => '/',
-                'secure' => chatRequestScheme() === 'https',
+                'secure' => chatRequestScheme($_SERVER) === 'https',
                 'httponly' => true,
                 'samesite' => 'Lax',
         ));

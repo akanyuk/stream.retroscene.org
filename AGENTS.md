@@ -155,7 +155,7 @@ semantics: an empty events `sso.chat_secret` makes `/api/sso/identity` return
 `503 SSO is not configured`; a mismatched secret still returns `200` there,
 but stream `/chat.php?action=auth` rejects the JWT with `400`, and the panel
 stays visible because `chatEnabled` only requires a non-empty stream secret.
-`401` from the identity API means only that the events user is not logged in.
+`401` from the identity API means the events user is not logged in or the account may not use chat (blocked, group, or unverified accounts get the same answer).
 Without a non-empty stream `chatSsoSecret` the panel is hidden and `/chat.php`
 returns `503`.
 
@@ -226,7 +226,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Autoplay:** the live `<video-js>` has `autoplay muted playsinline`; the footer also calls `player.muted(true)` and `player.play()` in `player.ready()`. Keep `muted` — browsers block unmuted autoplay.
 - **Chat security:** message text is untrusted. Render it with `textContent`/`adminEsc`, never `innerHTML`. Only `POST` may mutate chat state, and every POST requires a same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`. The HMAC secret comes only from `site-config.php`; the events token is verified with `hash_equals`, and tampered or expired tokens are rejected.
 - **Chat storage:** all mutations go through `includes/chat_store.php` (exclusive `flock`, `tmp` + `rename`); do not append or truncate `var/chat/` files directly. Readers never lock. `var/chat/` stays above the docroot.
-- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `formatTitle`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`.
+- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `formatTitle`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `chat.php`), which are an accepted exception.
 - **Template syntax:** `recordings.php` uses alternative control syntax (`if (...): ... else: ... endif;`, `foreach (...): ... endforeach;`).
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
