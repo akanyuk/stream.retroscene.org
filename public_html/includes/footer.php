@@ -37,13 +37,12 @@ function updateNumViewers() {
                 return;
         }
         fetch(liveStatsUrl).then(response => response.json()).then(response => {
-                var status = document.getElementById('stream-status');
-                if (!status) {
+                var liveLink = document.getElementById('nav-live');
+                if (!liveLink) {
                         return;
                 }
                 var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
-                status.className = 'stream-status is-live';
-                status.textContent = 'live (' + count + ')';
+                liveLink.textContent = 'Live (' + count + ')';
         }).catch(function () {});
 }
 </script>

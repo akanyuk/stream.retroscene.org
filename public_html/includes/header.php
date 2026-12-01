@@ -33,7 +33,7 @@ $viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
                                         <?php echo $const['header']?>
                                 </h3>
                                 <nav class="nav nav-masthead">
-                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/">Live</a>
+                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/"><?php echo $viewingRecording ? 'Live' : 'Live (0)'; ?></a>
                                         <a id="nav-recordings" class="nav-link<?php echo $viewingRecording ? ' active' : ''?>" href="#recordingsPanel" data-bs-toggle="offcanvas" data-bs-target="#recordingsPanel" aria-controls="recordingsPanel" role="button">Recordings</a>
                                         <a class="nav-link nav-link-hls" href="<?php echo $const['hlsUrl']?>">[hls]</a>
                                 </nav>
