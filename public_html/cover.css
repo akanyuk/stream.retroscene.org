@@ -66,14 +66,14 @@ body {
 
 .masthead-events {
   display: inline-block;
-  margin-left: .4rem;
+  margin-right: .4rem;
   line-height: 1;
   vertical-align: middle;
 }
 
 .masthead-events img {
   position: relative;
-  top: -6px;
+  top: -4px;
   width: 24px;
   height: 24px;
   vertical-align: middle;
