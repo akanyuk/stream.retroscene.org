@@ -16,7 +16,7 @@ if (!isset($const, $activePage)) {
 <script>
 const player = document.getElementById('vid1') ? videojs('vid1') : null;
 const livePage = <?php echo $activePage === 'live' ? 'true' : 'false'; ?>;
-const statsUrl = livePage ? '/stats.php?live=1' : '/stats.php';
+const liveStatsUrl = '/stats.php?live=1';
 
 <?php if ($activePage === 'live'): ?>
 if (player) {
@@ -33,6 +33,7 @@ if (player) {
 setInterval(updateNumViewers, 10000);
 updateNumViewers();
 function updateNumViewers() {
+        var statsUrl = document.body.getAttribute('data-viewing') === 'recording' ? '/stats.php' : liveStatsUrl;
         fetch(statsUrl).then(response => response.json()).then(response => {
                 if (response.streams.main == undefined || response.streams.main == 0) {
                         document.getElementById("num-viewers").innerHTML = "";
@@ -42,6 +43,9 @@ function updateNumViewers() {
         });
 }
 </script>
+<?php if ($activePage === 'live'): ?>
+<script src="/live.js"></script>
+<?php endif; ?>
 
 </body>
 </html>

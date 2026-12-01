@@ -30,7 +30,6 @@ body {
 }
 
 body {
-  display: -ms-flexbox;
   display: flex;
   color: #fff;
   text-shadow: 0 .05rem .1rem rgba(0, 0, 0, .5);
@@ -38,18 +37,37 @@ body {
 }
 
 .cover-container {
-  max-width: 42em;
+  width: 100%;
+  max-width: none;
+  min-height: 100vh;
+  margin: 0;
+  padding: 0;
 }
 
 /*
  * Header
  */
 .masthead {
-  margin-bottom: 2rem;
+  padding: 1rem 1.5rem;
+}
+
+.masthead .inner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  flex-wrap: wrap;
 }
 
 .masthead-brand {
   margin-bottom: 0;
+  text-align: left;
+}
+
+.nav-masthead {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
 }
 
 .nav-masthead .nav-link {
@@ -65,17 +83,13 @@ body {
   border-bottom-color: rgba(255, 255, 255, .25);
 }
 
-.nav-masthead .nav-link + .nav-link {
-  margin-left: 1rem;
-}
-
 .nav-masthead .active {
   color: #fff;
   border-bottom-color: #fff;
 }
 
 .nav-masthead .nav-link-hls {
-        color: rgba(200, 0, 0, .8);
+  color: rgba(200, 0, 0, .8);
 }
 
 .nav-masthead .nav-link-hls:hover,
@@ -88,76 +102,124 @@ body {
   vertical-align: top;
 }
 
-@media (min-width: 48em) {
-  .masthead-brand {
-    float: left;
+/*
+ * Content
+ */
+main.inner.cover {
+  flex: 1;
+  display: flex;
+  width: 100%;
+  max-width: none;
+  padding: 0 1.5rem 1.5rem;
+}
+
+.live-layout {
+  display: flex;
+  flex: 1;
+  align-items: stretch;
+  gap: 1rem;
+  width: 100%;
+  min-width: 0;
+}
+
+.live-video {
+  flex: 2 1 0;
+  min-width: 0;
+}
+
+.live-layout-no-chat .live-video {
+  flex: 1 1 100%;
+}
+
+.live-video video-js,
+.live-video .video-js {
+  width: 100%;
+}
+
+@media (min-width: 992px) {
+  .live-video {
+    display: flex;
+    align-self: stretch;
   }
-  .nav-masthead {
-    float: right;
+
+  .live-video video-js,
+  .live-video .video-js {
+    height: 100%;
+  }
+
+  .live-video .vjs-tech {
+    object-fit: contain;
   }
 }
 
-/*
- * Cover
- */
-.cover {
-  padding: 0 1.5rem;
-}
-.cover .btn-lg {
-  padding: .75rem 1.25rem;
-  font-weight: 700;
+.live-chat {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /*
  * Footer
  */
 .mastfoot {
-  font-size: small;        
+  padding: 1rem 1.5rem;
+  font-size: small;
   color: rgba(255, 255, 255, .3);
 }
 
+/*
+ * Recordings offcanvas
+ */
+.recordings-panel {
+  color: #fff;
+  background-color: #2b2b2b;
+  border-left: 1px solid rgba(255, 255, 255, .15);
+}
+
+.recordings-panel .offcanvas-header {
+  border-bottom: 1px solid rgba(255, 255, 255, .15);
+}
+
+.recordings-panel .btn-close {
+  filter: invert(1) grayscale(1);
+}
+
+.recordings-panel .offcanvas-body {
+  text-align: left;
+}
 
 .recording-links {
-        padding-top: 10px; 
+  padding-top: 0;
 }
 
-.recording-links A {
-        display: block;
-        white-space: nowrap;
-        padding: 0 0 4px 0; 
-        outline : none;
+.recording-links a {
+  display: block;
+  white-space: nowrap;
+  padding: 0 0 4px 0;
+  outline: none;
 }
 
-.recording-links A.active {
-        color: #f00;
+.recording-links a.active {
+  color: #f00;
 }
+
+.recording-empty {
+  color: rgba(255, 255, 255, .6);
+}
+
 /*
  * Live page chat
  */
-.page-live .cover-container {
-  max-width: 72em;
-}
-
-.live-layout {
-  align-items: stretch;
-}
-
 .chat-panel {
+  position: absolute;
+  inset: 0;
   display: flex;
   flex-direction: column;
-  height: 100%;
-  min-height: 420px;
-  border: 1px solid rgba(255, 255, 255, .15);
-  border-radius: .5rem;
+  min-height: 0;
   overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, .15);
+  border-radius: 0;
   background-color: rgba(0, 0, 0, .2);
-}
-
-.chat-header {
-  padding: .5rem .75rem;
-  font-weight: 700;
-  text-align: left;
-  border-bottom: 1px solid rgba(255, 255, 255, .15);
 }
 
 .chat-messages {
@@ -268,22 +330,27 @@ body {
   color: rgba(255, 255, 255, .45);
 }
 
-@media (min-width: 992px) {
-  .live-layout > .col-lg-4 {
-    position: relative;
-  }
-
-  .live-layout > .col-lg-4 .chat-panel {
-    position: absolute;
-    inset: 0 calc(var(--bs-gutter-x, 1rem) * .5);
-    height: auto;
-    min-height: 0;
-  }
-}
-
 @media (max-width: 991.98px) {
+  .live-layout {
+    flex-direction: column;
+  }
+
+  .live-video,
+  .live-chat {
+    flex: none;
+    width: 100%;
+  }
+
+  .live-video {
+    aspect-ratio: 16 / 9;
+  }
+
+  .live-chat {
+    position: static;
+  }
+
   .chat-panel {
+    position: static;
     height: 360px;
-    min-height: 0;
   }
 }

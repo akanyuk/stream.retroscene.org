@@ -1,22 +1,54 @@
 <?php
 $const = include(__DIR__.'/const.php');
-$pageTitle = $const['titlePrefix'].' / live';
+
+$recDir = __DIR__.'/../rec';
+$activeWindow = 5;
+$files = array_values(array_filter(
+        array_diff(scandir($recDir), array('.', '..')),
+        function ($f) use ($recDir, $activeWindow) {
+                if ($f[0] === '.' || !is_file($recDir.'/'.$f)) {
+                        return false;
+                }
+                $mtime = @filemtime($recDir.'/'.$f);
+                return $mtime !== false && (time() - $mtime) >= $activeWindow;
+        }
+));
+usort($files, function ($a, $b) use ($recDir) {
+        $ta = (int) @filemtime($recDir.'/'.$a);
+        $tb = (int) @filemtime($recDir.'/'.$b);
+        return $tb <=> $ta;
+});
+
+define('RECORDINGS_FUNCTIONS', true);
+require __DIR__.'/includes/format.php';
+
+$initialFile = null;
+if (isset($_GET['file']) && is_string($_GET['file']) && in_array($_GET['file'], $files, true)) {
+        $initialFile = $_GET['file'];
+}
+$viewingRecording = $initialFile !== null;
+
+$pageTitle = $const['titlePrefix'].' / '.($viewingRecording ? 'Recordings / '.formatName($initialFile) : 'live');
 $activePage = 'live';
+
 $chatScheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && strcasecmp($_SERVER['HTTPS'], 'off') !== 0) ? 'https' : 'http';
 $chatReturnTo = $chatScheme.'://'.(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '')
         .(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/');
 include __DIR__.'/includes/header.php';
 ?>
-                        <div class="row g-3 live-layout">
-                                <div class="col-lg-8 col-12">
-                                        <video-js id="vid1" class="vjs-default-skin vjs-fluid" controls autoplay muted playsinline>
+                        <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
+                                <div class="live-video">
+                                        <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
+<?php if ($viewingRecording): ?>
+                                                <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
+<?php else: ?>
                                                 <source src="<?php echo $const['hlsUrl']?>" type="application/x-mpegURL">
+<?php endif; ?>
                                         </video-js>
                                 </div>
 <?php if ($const['chatEnabled']): ?>
-                                <div class="col-lg-4 col-12">
+                                <div class="live-chat">
                                         <section id="chat-panel" class="chat-panel" aria-label="Live chat">
-                                                <div class="chat-header">Chat</div>
                                                 <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
                                                 <button id="chat-new" class="chat-new" type="button" hidden>0 new messages &darr;</button>
                                                 <div id="chat-status" class="chat-status" role="status"></div>
@@ -24,9 +56,9 @@ include __DIR__.'/includes/header.php';
                                                         <a id="chat-login-link" href="<?php echo htmlspecialchars(rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode($chatReturnTo), ENT_QUOTES, 'UTF-8')?>">Log in via events</a> to chat.
                                                 </div>
                                                 <form id="chat-form" class="chat-composer" hidden>
-                                                        <textarea id="chat-text" class="chat-text" maxlength="1000" rows="1" placeholder="Message…"></textarea>
+                                                        <textarea id="chat-text" class="chat-text" maxlength="256" rows="1" placeholder="Message…"></textarea>
                                                         <div class="chat-composer-side">
-                                                                <span class="chat-count">0/1000</span>
+                                                                <span class="chat-count">0/256</span>
                                                                 <button type="submit" class="btn btn-secondary btn-sm">Send</button>
                                                         </div>
                                                 </form>
@@ -34,9 +66,33 @@ include __DIR__.'/includes/header.php';
                                 </div>
 <?php endif; ?>
                         </div>
+
+<div class="offcanvas offcanvas-end recordings-panel" tabindex="-1" id="recordingsPanel" aria-labelledby="recordingsPanelLabel">
+        <div class="offcanvas-header">
+                <h5 class="offcanvas-title" id="recordingsPanelLabel">Recordings</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+<?php if (empty($files)): ?>
+                <p class="recording-empty">No recordings found</p>
+<?php else: ?>
+                <div class="recording-links">
+<?php foreach ($files as $f): ?>
+                        <a class="recording-link<?php echo $f === $initialFile ? ' active' : ''?>" data-file="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?>" href="/?file=<?php echo rawurlencode($f)?>"><?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?></a>
+<?php endforeach; ?>
+                </div>
+<?php endif; ?>
+        </div>
+</div>
 <script>
 window.chatEventsUrl = <?php echo json_encode($const['chatEventsUrl'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 window.chatEventsBase = <?php echo json_encode(rtrim($const['chatEventsUrl'], '/'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.streamLive = {
+        url: <?php echo json_encode($const['hlsUrl'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        liveTitle: <?php echo json_encode($const['titlePrefix'].' / live', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        recordingTitle: <?php echo json_encode($const['titlePrefix'].' / Recordings / ', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
+};
+window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 <script src="/chat.js"></script>
 <?php include __DIR__.'/includes/footer.php'; ?>

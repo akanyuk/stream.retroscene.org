@@ -16,7 +16,7 @@ require __DIR__.'/includes/chat_http.php';
 const CHAT_COOKIE = 'stream_chat';
 const CHAT_COOKIE_TTL = 86400;
 const CHAT_MAX_BODY = 65536;
-const CHAT_MAX_TEXT = 1000;
+const CHAT_MAX_TEXT = 256;
 const CHAT_MAX_NAME = 200;
 
 $siteConfig = @include __DIR__.'/../site-config.php';

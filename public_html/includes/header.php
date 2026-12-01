@@ -4,6 +4,7 @@ if (!isset($const, $pageTitle)) {
         exit;
 }
 $activePage = isset($activePage) ? $activePage : '';
+$viewingRecording = isset($viewingRecording) ? (bool) $viewingRecording : false;
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -24,17 +25,17 @@ $activePage = isset($activePage) ? $activePage : '';
         <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8')?></title>
 </head>
 
-<body class="text-center page-<?php echo htmlspecialchars($activePage, ENT_QUOTES, 'UTF-8'); ?>">
-        <div class="cover-container d-flex w-100 h-100 p-3 mx-auto flex-column">
-                <header class="masthead mb-auto">
+<body class="text-center page-<?php echo htmlspecialchars($activePage, ENT_QUOTES, 'UTF-8'); ?>" data-viewing="<?php echo $viewingRecording ? 'recording' : 'live'; ?>">
+        <div class="cover-container d-flex w-100 flex-column">
+                <header class="masthead">
                         <div class="inner">
                                 <h3 class="masthead-brand">
                                         <?php echo htmlspecialchars($const['header'], ENT_QUOTES, 'UTF-8')?>
                                         <span id="num-viewers" class="badge text-bg-primary badge-viewers" title="Viewers count"></span>
                                 </h3>
-                                <nav class="nav nav-masthead justify-content-center">
-                                        <a class="nav-link<?php echo $activePage === 'live' ? ' active' : ''?>" href="/">Live</a>
-                                        <a class="nav-link<?php echo $activePage === 'recordings' ? ' active' : ''?>" href="/recordings">Recordings</a>
+                                <nav class="nav nav-masthead">
+                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/">Live</a>
+                                        <a id="nav-recordings" class="nav-link<?php echo $viewingRecording ? ' active' : ''?>" href="#recordingsPanel" data-bs-toggle="offcanvas" data-bs-target="#recordingsPanel" aria-controls="recordingsPanel" role="button">Recordings</a>
                                         <a class="nav-link nav-link-hls" href="<?php echo $const['hlsUrl']?>">HLS</a>
                                 </nav>
                         </div>
