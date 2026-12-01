@@ -31,6 +31,7 @@ function adminPageStart($title) {
                 .admin-wrap { max-width: 56em; margin: 0 auto; padding: 2rem 1rem 4rem; }
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
                 .admin-card .form-control { max-width: 34em; }
+                .admin-body .form-text { color: rgba(255, 255, 255, .7); }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
 </head>
