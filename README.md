@@ -10,7 +10,7 @@ Seasonal live-stream portal for retroscene demo parties: live HLS player, record
 - recorder (hourly fragments; manual cut only from the local host)
 - Docker Compose
 
-All frontend dependencies are committed under `public_html/assets/vendor/` (jQuery 3.5.1 slim, Bootstrap 4.5.3, video.js 8.24.2). The pages make no CDN requests.
+All frontend dependencies are committed under `public_html/assets/vendor/` (Bootstrap 5.3.9, video.js 8.24.2). The pages make no CDN requests.
 
 ## Layout
 
@@ -20,7 +20,7 @@ public_html/                 nginx document root
   recordings.php             recordings archive page (URL: /recordings)
   includes/header.php        shared head, nav, and <main> opening
   includes/footer.php        shared footer, player init, viewer polling
-  assets/vendor/             local jQuery, Bootstrap, video.js
+  assets/vendor/             local Bootstrap, video.js
   const.php                  per-event branding and HLS URL
   stats.php                  viewer counter (hls-view-counter or fallback)
   cover.css                  site styles

@@ -10,7 +10,7 @@ service units, drift, and verification steps.
 
 A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`). Event branding and the HLS URL are configured in `public_html/const.php`.
 
-There is no framework, database, authentication, session state, or asset build. Frontend dependencies (jQuery, Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root.
+There is no framework, database, authentication, session state, or asset build. Frontend dependencies (Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root.
 
 ## Architecture & Data Flow
 
@@ -53,7 +53,7 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 |---|---|
 | `public_html/` | nginx document root; all public web files |
 | `public_html/includes/` | Shared `header.php` and `footer.php` partials |
-| `public_html/assets/vendor/` | Committed jQuery, Bootstrap, video.js CSS/JS |
+| `public_html/assets/vendor/` | Committed Bootstrap and video.js CSS/JS |
 | `public_html/recordings.php` | Archive page script; URL `/recordings` is an nginx rewrite |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
 | `var/` | Fallback viewer-counter state (`viewers.json`) above the docroot; gitignored |
@@ -162,7 +162,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
 | `public_html/const.php` | Per-event title/header and `hlsUrl` configuration |
-| `public_html/assets/vendor/` | jQuery 3.5.1 slim, Bootstrap 4.5.3, video.js 8.24.2 |
+| `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
 | `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
 | `public_html/stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
 | `public_html/favicon.ico` | Site icon |
@@ -183,7 +183,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Docker:** required local runtime; Compose uses `nginx:alpine`, `php:8.5-fpm`, and a locally built `alpine:3.22` + ffmpeg image. The project root mounts at `/opt/www`; `hls-data` mounts at `/hls` (stream) and `/opt/hls` (nginx).
 - **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
 - **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, session, mbstring, or `xsl` extension is needed.
-- **Frontend:** fully local assets; no CDN. video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
+- **Frontend:** fully local assets; no CDN. Page scripts are vanilla JS (no jQuery). Bootstrap 5.3.9 CSS is loaded on every page, along with its bundle JS (no page currently uses a JS component). video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
 - **Autoplay policy:** live playback starts muted; unmuted autoplay would be blocked in most browsers.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
 - **Recorder:** Alpine ffmpeg; it records the HLS stream with `-re -t $RECORD_INTERVAL` (default 3600), `-c copy`, and `+faststart`. It mounts `${WWW_ROOT}/rec` at `/rec`, uses the host `/etc/localtime`, and depends on nginx. It exposes no network port.
@@ -214,7 +214,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Local assets:**
   ```bash
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/assets/vendor/videojs/video-8.24.2.min.js
-  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/assets/vendor/bootstrap/bootstrap-4.5.3.min.css
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/assets/vendor/bootstrap/bootstrap-5.3.9.min.css
   ```
 - **Autoplay check:** in a browser, the live page should autoplay muted without a click. A headless Chromium check should report `video.paused === false`, `video.muted === true`, and advancing `currentTime`; `player.readyState` reaches 4.
 - **Recording rotation check (manual, local only):**

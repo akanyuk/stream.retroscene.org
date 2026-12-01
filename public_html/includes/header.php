@@ -14,9 +14,8 @@ $activePage = isset($activePage) ? $activePage : '';
 
         <link href="/favicon.ico" rel="shortcut icon" />
 
-        <script src="/assets/vendor/jquery/jquery-3.5.1.slim.min.js"></script>
-        <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-4.5.3.min.css">
-        <script src="/assets/vendor/bootstrap/bootstrap-4.5.3.bundle.min.js"></script>
+        <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
+        <script src="/assets/vendor/bootstrap/bootstrap-5.3.9.bundle.min.js"></script>
         <link href="/cover.css" rel="stylesheet">
 
         <link href="/assets/vendor/videojs/video-js-8.24.2.min.css" rel="stylesheet">
@@ -31,7 +30,7 @@ $activePage = isset($activePage) ? $activePage : '';
                         <div class="inner">
                                 <h3 class="masthead-brand">
                                         <?php echo $const['header']?>
-                                        <span id="num-viewers" class="badge badge-primary badge-viewers" title="Viewers count"></span>
+                                        <span id="num-viewers" class="badge text-bg-primary badge-viewers" title="Viewers count"></span>
                                 </h3>
                                 <nav class="nav nav-masthead justify-content-center">
                                         <a class="nav-link<?php echo $activePage === 'live' ? ' active' : ''?>" href="/">Live</a>
