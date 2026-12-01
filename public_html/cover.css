@@ -120,13 +120,13 @@ body {
 }
 
 .nav-masthead .nav-link-hls {
-  color: #0a58ca;
+  color: #ffb74d;
 }
 
 .nav-masthead .nav-link-hls:hover,
 .nav-masthead .nav-link-hls:focus {
-  color: #3d7ee0;
-  border-bottom-color: rgba(10, 88, 202, .5);
+  color: #ffd08a;
+  border-bottom-color: rgba(255, 183, 77, .5);
 }
 
 /*
@@ -166,7 +166,7 @@ main.inner.cover {
 
 .rec-label {
   padding-top: .35rem;
-  font-size: .8rem;
+  font-size: 1rem;
   color: rgba(255, 255, 255, .65);
   text-align: left;
 }
