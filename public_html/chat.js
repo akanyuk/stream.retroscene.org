@@ -158,6 +158,23 @@
   }
 
   /**
+   * Inserts a rendered message before the first message with a greater id, so
+   * the feed always reads in ascending id order even when a locally posted
+   * message is followed by a concurrent one with a smaller id.
+   */
+  function insertMessageOrdered(element, id) {
+    var existing = dom.messages.querySelectorAll('.chat-message');
+    for (var i = 0; i < existing.length; i += 1) {
+      var otherId = Number(existing[i].getAttribute('data-id'));
+      if (isFinite(otherId) && otherId > id) {
+        dom.messages.insertBefore(element, existing[i]);
+        return;
+      }
+    }
+    dom.messages.appendChild(element);
+  }
+
+  /**
    * Appends a record once; returns true when it was newly rendered.
    *
    * The feed cursor is not advanced here: only applyHistory() moves it from a
@@ -177,7 +194,7 @@
     }
     var element = renderMessage(record);
     state.elements[id] = element;
-    dom.messages.appendChild(element);
+    insertMessageOrdered(element, id);
     return true;
   }
 
