@@ -105,18 +105,18 @@ body {
 }
 
 .nav-masthead #nav-live {
-  color: #ff4d5e;
+  color: #ff0000;
 }
 
 .nav-masthead #nav-live:hover,
 .nav-masthead #nav-live:focus {
-  color: #ff7b87;
-  border-bottom-color: rgba(255, 77, 94, .5);
+  color: #ff0000;
+  border-bottom-color: rgba(255, 0, 0, .5);
 }
 
 .nav-masthead #nav-live.active {
-  color: #ff4d5e;
-  border-bottom-color: #ff4d5e;
+  color: #ff0000;
+  border-bottom-color: #ff0000;
 }
 
 .nav-masthead .nav-link-hls {
