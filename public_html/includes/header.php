@@ -24,7 +24,7 @@ $activePage = isset($activePage) ? $activePage : '';
         <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8')?></title>
 </head>
 
-<body class="text-center">
+<body class="text-center page-<?php echo htmlspecialchars($activePage, ENT_QUOTES, 'UTF-8'); ?>">
         <div class="cover-container d-flex w-100 h-100 p-3 mx-auto flex-column">
                 <header class="masthead mb-auto">
                         <div class="inner">
