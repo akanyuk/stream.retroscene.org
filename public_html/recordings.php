@@ -19,28 +19,8 @@ if (isset($_GET['file']) && $_GET['file'] && file_exists($recDir.'/'.$_GET['file
         $file = reset($files);
 }
 
-function formatName($file = "") {
-        $base = pathinfo($file, PATHINFO_FILENAME);
-        $parts = explode('-', $base);
-
-        // Optional prefix before the YYYY-MM-DD-HH-MM[-SS] date/time.
-        if (count($parts) > 5 && !preg_match('/^\d{4}$/', $parts[0])) {
-                array_shift($parts);
-        }
-
-        if (count($parts) < 5) {
-                return $base;
-        }
-
-        list($y, $mon, $d, $h, $min) = $parts;
-        $result = $y.'.'.$mon.'.'.$d.' '.$h.':'.$min;
-
-        if (isset($parts[5])) {
-                $result .= ':'.$parts[5];
-        }
-
-        return $result;
-}
+define('RECORDINGS_FUNCTIONS', true);
+require __DIR__.'/includes/format.php';
 
 function formatTitle($const, $file = "") {
         if ($file == "") {
@@ -82,7 +62,7 @@ document.querySelectorAll('a[id="recording"]').forEach(function (link) {
                 });
                 this.classList.add('active');
 
-                var title = "<?php echo $const['titlePrefix']?> / Recordings / " + this.textContent;
+                var title = <?php echo json_encode($const['titlePrefix'].' / Recordings / ', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT)?> + this.textContent;
                 document.title = title;
                 window.history.pushState('', title, '?file=' + encodeURIComponent(this.dataset.file));
 

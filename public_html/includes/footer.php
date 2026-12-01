@@ -8,7 +8,7 @@ if (!isset($const, $activePage)) {
 
                 <footer class="mastfoot mt-auto">
                         <div class="inner">
-                                <p>retroscene team 2014-2026</p>
+                                <p><?php echo htmlspecialchars(isset($const['footerText']) ? $const['footerText'] : '', ENT_QUOTES, 'UTF-8')?></p>
                         </div>
                 </footer>
         </div>

@@ -8,7 +8,7 @@ service units, drift, and verification steps.
 
 ## Project Overview
 
-A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`). Event branding and the HLS URL are configured in `public_html/const.php`.
+A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`), plus a password-protected admin at `/admin` reachable by its direct link only (no navigation entry). Branding defaults and the HLS URL live in `public_html/const.php`; the untracked `site-config.php` at the repo root overrides branding and holds the admin password.
 
 There is no framework, database, authentication, session state, or asset build. Frontend dependencies (Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root.
 
@@ -17,10 +17,11 @@ There is no framework, database, authentication, session state, or asset build. 
 ```text
 Browser
   └─ nginx :80
-       ├─ /, /stats.php, /recordings (rewrite) ──fastcgi──> php:9000 (PHP 8.5-FPM)
+       ├─ /, /stats.php, /recordings, /admin (rewrites) ──fastcgi──> php:9000 (PHP 8.5-FPM)
        │     ├─ index.php ──> includes/header.php + includes/footer.php
        │     │    └─ fetch /stats.php every 10 s
-       │     └─ recordings.php ── scandir ──> ../rec/ + includes/
+       │     ├─ recordings.php ── scandir ──> ../rec/ + includes/
+       │     └─ admin.php ── session auth, site-config.php, delete ../rec/*.mp4
        ├─ /rec/<file> ── static files from rec/ above the docroot
        ├─ /record/* ── 404 (manual rotation is local-only)
        ├─ /hls/main.m3u8, /hls/*.ts ── hls-data volume
@@ -37,6 +38,7 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - `rec/` sits at the repository root, one level above `public_html/`. nginx serves it at `/rec/` with a location-level `root /opt/www`; PHP scans `__DIR__.'/../rec'`.
 - `public_html/index.php` is now a thin page: it sets `$pageTitle`/`$activePage`, includes the shared header and footer, and renders a video.js player pointed at `$const['hlsUrl']` (`/hls/main.m3u8`).
 - `public_html/recordings.php` sets the same variables, scans `rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus media list. Its page-specific click script runs before the footer include.
+- `public_html/admin.php` is the admin entry point. nginx rewrites `/admin` and `/admin/` to it (direct link only; no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `footerText`), and deletes finalized `rec/*.mp4` files individually or all at once. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, shared nav, and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`.
 - `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player` when a player exists, autoplays the live stream (muted), and runs the shared viewer-count polling.
 - `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
@@ -55,8 +57,10 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 | `public_html/includes/` | Shared `header.php` and `footer.php` partials |
 | `public_html/assets/vendor/` | Committed Bootstrap and video.js CSS/JS |
 | `public_html/recordings.php` | Archive page script; URL `/recordings` is an nginx rewrite |
+| `public_html/admin.php` | Admin UI; URL `/admin` is an nginx rewrite, no nav entry |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
 | `var/` | Fallback viewer-counter state (`viewers.json`) above the docroot; gitignored |
+| `site-config.php` | Untracked admin password and branding overrides (copy of `site-config.example.php`) |
 | `deploy/production/` | Production systemd units and the `hls-view-counter` IP+UA patch |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
 | `docker/php/` | PHP 8.5-FPM image |
@@ -77,6 +81,7 @@ make logs              # follow all logs
 make sh                # shell in the PHP container
 make down              # stop containers
 make record-cut        # finalize current fragment (local host only)
+make admin-init        # create site-config.php + local write permissions
 ```
 
 Inspect the test stream:
@@ -125,6 +130,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings/
 curl -s http://127.0.0.1/stats.php
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin          # 200 login form (after make admin-init)
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin/         # 200
 curl -s http://127.0.0.1/hls/main.m3u8
 ```
 
@@ -133,10 +140,11 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Include contract:** set `$const`, `$pageTitle`, and `$activePage` (`live` or `recordings`) before including `includes/header.php`. Footer inclusion expects `$activePage`; it closes `<main>`, the container, `<body>`, and `<html>`. Put page-specific JS before the footer include.
 - **Direct-access guards:** both includes call `http_response_code(404)` and exit when their required variables are absent, so `/includes/*.php` is not a useful public endpoint.
 - **Shared code belongs in includes:** head assets, nav, active-link state, footer, player initialization, autoplay, and viewer polling are shared. Avoid reintroducing copies in the page files.
-- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');`. Shared settings such as `hlsUrl` belong there.
+- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');`. Shared settings such as `hlsUrl` belong there. Branding overrides and the admin password come from the untracked `site-config.php` at the repo root; `const.php` exposes only `titlePrefix`, `header`, and `footerText` from it.
 - **Deterministic filesystem paths:** use `__DIR__` for includes and media paths. Do not introduce CWD-relative paths.
 - **Recordings routing:** keep `recordings.php` flat in `public_html`; do not recreate a `recordings/` directory. The URL mapping lives in `docker/nginx/config/nginx.conf`.
 - **Media location:** `rec/` belongs above `public_html`. nginx maps `/rec/` with `root /opt/www`; PHP uses `__DIR__.'/../rec'`. Do not serve it by placing media back under the docroot.
+- **Admin:** `admin.php` is standalone (own head, no shared nav/footer) and must stay out of navigation. It uses a PHP session, a CSRF token on every POST, `hash_equals()` for the password, and `htmlspecialchars()` on output. Mutations are POST/redirect/GET; recording deletion validates the name and `realpath()` inside `rec/` and only touches `*.mp4`.
 - **Recording rotation:** the recorder loops ffmpeg with `-re -t $RECORD_INTERVAL` (default 3600 seconds), so automatic fragments follow wall time; keep `-re`, otherwise ffmpeg drains the HLS buffer and rotates too quickly. Manual `make record-cut` runs the script inside the recorder container via `docker compose exec`. There is no web control endpoint; nginx returns 404 for `/record/*`.
 - **Recording names:** saved files are `test-YYYY-MM-DD-HH-MM-SS.mp4` in the host timezone. `formatName()` accepts an optional prefix and optional seconds, so keep both minute and second forms working.
 - **Local vendor assets:** all page CSS/JS comes from `public_html/assets/vendor/`. No CDN links or SRI attributes remain. When upgrading, download the full distribution, commit it under `assets/vendor/`, and update the paths in `includes/header.php`.
@@ -161,7 +169,10 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
-| `public_html/const.php` | Per-event title/header and `hlsUrl` configuration |
+| `public_html/const.php` | Branding defaults and `hlsUrl`; merges overrides from `site-config.php` |
+| `public_html/admin.php` | Admin UI: login, branding, recording deletion |
+| `public_html/includes/format.php` | Shared `formatName()` recording-name formatter |
+| `site-config.example.php` | Template for the untracked root config (password + branding) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
 | `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
 | `public_html/stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
@@ -182,7 +193,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 - **Docker:** required local runtime; Compose uses `nginx:alpine`, `php:8.5-fpm`, and a locally built `alpine:3.22` + ffmpeg image. The project root mounts at `/opt/www`; `hls-data` mounts at `/hls` (stream) and `/opt/hls` (nginx).
 - **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
-- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, session, mbstring, or `xsl` extension is needed.
+- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, mbstring, or `xsl` extension is needed; the admin page uses core PHP sessions (default save path, `/tmp` in the Docker image).
 - **Frontend:** fully local assets; no CDN. Page scripts are vanilla JS (no jQuery). Bootstrap 5.3.9 CSS is loaded on every page, along with its bundle JS (no page currently uses a JS component). video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
 - **Autoplay policy:** live playback starts muted; unmuted autoplay would be blocked in most browsers.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
@@ -207,7 +218,9 @@ curl -s http://127.0.0.1/hls/main.m3u8
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings  # 200
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings/ # 200
   curl -s http://127.0.0.1/stats.php                                    # {"streams":{"main":N}}
-  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin          # 200 login form (after make admin-init)
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin/         # 200
+curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/includes/header.php  # 404
   curl -s http://127.0.0.1/hls/main.m3u8                                # #EXTM3U playlist
   ```
@@ -242,4 +255,5 @@ curl -s http://127.0.0.1/hls/main.m3u8
   3. `/recordings` returns 200 directly (nginx rewrite, no redirect) and lists files from `rec/`; `?file=<name>` selects the file; clicking a recording swaps the source and updates `document.title`/URL without reload; an empty directory shows “No recordings found”.
   4. For listing/media QA, use prefixed samples such as `rec/test-2025-01-04-15-30.mp4` or `rec/test-2025-01-04-15-30-45.mp4` and remove them afterward. `formatName()` accepts an optional prefix and optional seconds; names without a prefix still parse when they contain the full date/time.
   5. Deleting `rec/` is a known failure on PHP 8 (`HTTP 500`, `array_diff()` TypeError), not a valid empty state.
+  6. With `make admin-init`, `/admin` returns 200 with a login form; a wrong password is rejected with ~1 s delay; the right one shows Branding + Recordings; saving changes `/` and the footer text (values are escaped); deleting a recording removes it from `rec/` and `/recordings`; `Delete all` leaves only `.gitkeep`; a POST without a valid CSRF token returns 403.
 - **Coverage expectations:** none. Automated coverage is currently not part of the project.
