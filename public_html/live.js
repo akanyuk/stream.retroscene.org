@@ -50,17 +50,14 @@
       : config.liveTitle;
   }
 
-  function setStatus(recording, link) {
-    var status = document.getElementById('stream-status');
-    if (!status) {
-      return;
+  function setViewingState(recording, link) {
+    var label = document.getElementById('rec-label');
+    if (label) {
+      label.hidden = !recording;
+      label.textContent = recording && link ? 'Recording: ' + link.getAttribute('data-title') : '';
     }
-    if (recording && link) {
-      status.className = 'stream-status is-rec';
-      status.textContent = 'rec: ' + link.getAttribute('data-title');
-    } else {
-      status.className = 'stream-status is-live';
-      status.textContent = 'live (0)';
+    if (navLive) {
+      navLive.textContent = recording ? 'Live' : 'Live (0)';
     }
   }
 
@@ -83,7 +80,7 @@
 
   function playLive(pushState) {
     startPlayback({ src: config.url, type: 'application/x-mpegURL' });
-    setStatus(false);
+    setViewingState(false);
     setNav(false);
     setTitle(false);
     if (pushState) {
@@ -97,7 +94,7 @@
       return false;
     }
     startPlayback({ src: '/rec/' + encodeURIComponent(file), type: 'video/mp4' });
-    setStatus(true, link);
+    setViewingState(true, link);
     setNav(true);
     setTitle(true, link);
     links.forEach(function (item) {
@@ -136,14 +133,14 @@
   // The server already rendered the recording source for a valid ?file= link.
   var initial = window.streamInitialFile || null;
   if (initial && byFile[initial]) {
-    setStatus(true, byFile[initial]);
+    setViewingState(true, byFile[initial]);
     setNav(true);
     setTitle(true, byFile[initial]);
     links.forEach(function (item) {
       item.classList.toggle('active', item === byFile[initial]);
     });
   } else {
-    setStatus(false);
+    setViewingState(false);
     setNav(false);
     setTitle(false);
   }
