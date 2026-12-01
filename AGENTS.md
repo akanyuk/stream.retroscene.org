@@ -8,25 +8,28 @@ service units, drift, and verification steps.
 
 ## Project Overview
 
-A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) and a recordings archive (`/recordings`), plus a password-protected admin at `/admin` reachable by its direct link only (no navigation entry). Branding defaults and the HLS URL live in `public_html/const.php`; the untracked `site-config.php` at the repo root overrides branding and holds the admin password.
+A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It serves two public pages from `public_html/`: a live HLS player (`/`) with a chat panel and a recordings archive (`/recordings`), plus a password-protected admin at `/admin` reachable by its direct link only (no navigation entry). The chat uses events.retroscene.org accounts through a signed SSO handoff; see “Chat” below. Branding defaults and the HLS URL live in `public_html/const.php`; the untracked `site-config.php` at the repo root overrides branding and holds the admin password.
 
-There is no framework, database, authentication, session state, or asset build. Frontend dependencies (Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root.
+There is no framework, database, or asset build. Frontend dependencies (Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root; chat runtime state lives in `var/chat/`.
 
 ## Architecture & Data Flow
 
 ```text
 Browser
-  └─ nginx :80
-       ├─ /, /stats.php, /recordings, /admin (rewrites) ──fastcgi──> php:9000 (PHP 8.5-FPM)
-       │     ├─ index.php ──> includes/header.php + includes/footer.php
-       │     │    └─ fetch /stats.php every 10 s
+  └─ nginx :80 (published as ${STREAM_PORT:-80})
+       ├─ /, /stats.php, /recordings, /admin (rewrites), /chat.php ──fastcgi──> php:9000 (PHP 8.5-FPM)
+       │     ├─ index.php ──> includes/header.php + includes/footer.php + chat.js
+       │     │    ├─ fetch /stats.php every 10 s
+       │     │    └─ chat: fetch /chat.php?action=history every 3 s
        │     ├─ recordings.php ── scandir ──> ../rec/ + includes/
-       │     └─ admin.php ── session auth, site-config.php, delete ../rec/*.mp4
+       │     ├─ admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat moderation
+       │     └─ chat.php ──> includes/chat_token.php + includes/chat_store.php ──> ../var/chat/
        ├─ /rec/<file> ── static files from rec/ above the docroot
        ├─ /record/* ── 404 (manual rotation is local-only)
        ├─ /hls/main.m3u8, /hls/*.ts ── hls-data volume
        └─ /stat.xsl ── static nginx-rtmp statistics stylesheet
 
+events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> chat.js ──> /chat.php?action=auth
 stream (ffmpeg) ── loops media/mf11.mp4 ── writes HLS ──> hls-data volume
 recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/test-*.mp4
 stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
@@ -39,6 +42,8 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - `public_html/index.php` is now a thin page: it sets `$pageTitle`/`$activePage`, includes the shared header and footer, and renders a video.js player pointed at `$const['hlsUrl']` (`/hls/main.m3u8`).
 - `public_html/recordings.php` sets the same variables, scans `rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus media list. Its page-specific click script runs before the footer include.
 - `public_html/admin.php` is the admin entry point. nginx rewrites `/admin` and `/admin/` to it (direct link only; no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `footerText`), and deletes finalized `rec/*.mp4` files individually or all at once. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
+- `public_html/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/chat.js` is the live-page client. Both are described in “Chat” below.
+- `public_html/includes/chat_token.php` signs/verifies the events JWT and the stream chat cookie; `public_html/includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, shared nav, and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`.
 - `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player` when a player exists, autoplays the live stream (muted), and runs the shared viewer-count polling.
 - `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
@@ -49,6 +54,35 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - The recorder writes into the host `rec/` via `${WWW_ROOT}/rec:/rec` and uses the host `/etc/localtime` for filenames.
 - Production routing reference: `/home/marinov/ai/nginx.conf`. The Docker config mirrors its web routes (`/rec/`, `/stats.php`, static assets) and adds local HLS/recording; it does not run RTMP ingest.
 
+### Chat
+
+The chat is one global room on `/` (not on `/recordings`). Guests read the
+retained history; only users logged in to events.retroscene.org can post.
+The panel is rendered by `index.php` only when `$const['chatEnabled']` is true.
+
+| Method / URL | Purpose |
+|---|---|
+| `GET /` | live page; renders `#chat-panel` when chat is enabled |
+| `GET /chat.php?action=history&after_id=N` | public feed: `enabled`, `epoch`, `messages`, `deleted` |
+| `POST /chat.php?action=auth` | verify the events JWT and set the `stream_chat` cookie |
+| `POST /chat.php?action=post` | append one message (requires the chat cookie) |
+| `GET <chatEventsUrl>/api/sso/identity` | events side: CORS-restricted JWT for the current events user |
+| `GET <chatEventsUrl>/sso?return_to=<stream>` | events side: login page, or redirect back when already logged in |
+
+Config keys:
+
+| Key | File | Purpose |
+|---|---|---|
+| `chatEnabled` | `site-config.php` | admin toggle; the chat is effective only when this is true **and** `chatSsoSecret` is non-empty (`const.php` computes `$const['chatEnabled']`) |
+| `chatSsoSecret` | `site-config.php` | shared HMAC secret; must equal events `sso.chat_secret`; never printed or copied into `$const` |
+| `chatEventsUrl` | `const.php` (default `https://events.retroscene.org`), overridable in `site-config.php` | base URL of the events site for SSO |
+
+- `chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
+- `auth` verifies the events token (`iss` = events base URL, `aud` = `stream`, unexpired `exp`) with `chatSsoSecret`, requires a numeric `sub` and a string `realname`, then sets the HttpOnly `stream_chat` cookie (24 h, `SameSite=Lax`, `Secure` on HTTPS) signed with the same secret. `post` accepts 1–1000 UTF-8 characters, strips control characters, and appends `uid`, `name`, `text`, `posted`, `deleted`.
+- `chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
+- The store is `var/chat/` (above the docroot): `messages.jsonl`, `state.json` (`next_id`, `epoch`), `rate.json`, `chat.lock`. Writers take an exclusive `flock` and replace files through `tmp` + `rename`; readers do not lock. Retention is 24 h, the history is capped at 5000 messages, and posting is limited to 1 message per 2 s and 10 per 30 s per user id.
+- Admin moderation is the Chat section of `/admin`: the enable/disable toggle writes `chatEnabled` to `site-config.php`; the page lists the latest 200 messages, deletes one (tombstone `Message deleted by moderator`) or clears the log (new `epoch`, ids keep counting).
+
 ## Key Directories
 
 | Path | Purpose |
@@ -58,8 +92,12 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 | `public_html/assets/vendor/` | Committed Bootstrap and video.js CSS/JS |
 | `public_html/recordings.php` | Archive page script; URL `/recordings` is an nginx rewrite |
 | `public_html/admin.php` | Admin UI; URL `/admin` is an nginx rewrite, no nav entry |
+| `public_html/chat.php` | Chat JSON API (`history`, `auth`, `post`) |
+| `public_html/chat.js` | Live-page chat client: history polling, silent SSO, composer |
+| `public_html/includes/chat_token.php` | JWT verification and `stream_chat` cookie encode/decode |
+| `public_html/includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
-| `var/` | Fallback viewer-counter state (`viewers.json`) above the docroot; gitignored |
+| `var/` | Fallback viewer-counter state (`viewers.json`) and chat state (`var/chat/`) above the docroot; gitignored |
 | `site-config.php` | Untracked admin password and branding overrides (copy of `site-config.example.php`) |
 | `deploy/production/` | Production systemd units and the `hls-view-counter` IP+UA patch |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
@@ -83,6 +121,32 @@ make down              # stop containers
 make record-cut        # finalize current fragment (local host only)
 make admin-init        # create site-config.php + local write permissions
 ```
+
+The nginx container publishes `${STREAM_PORT:-80}:80`. `.env.example` sets
+`STREAM_PORT=80`; an inline variable overrides it. When the events site already
+occupies host port 80, start the stream stack on 8080:
+
+```bash
+STREAM_PORT=8080 docker compose up -d
+```
+
+Local chat testing needs both sites. Run the events repo on its usual
+`http://localhost/` (port 80) and stream on `http://localhost:8080/`, then in
+`site-config.php` set `chatEnabled` to `true` and `chatSsoSecret` to exactly the
+same value as events `sso.chat_secret`. In the events `config.local.php`, the
+`'sso'` block also needs `chat_origins` to contain `http://localhost:8080` and a
+non-empty `chat_secret`; the tracked `config.local.php.example` already shows
+the local shape (the merge is shallow, so repeat all `sso` keys). Verify the
+guest feed without logging in:
+
+```bash
+curl -s 'http://localhost:8080/chat.php?action=history&after_id=0'
+# {"enabled":true,"epoch":"...","messages":[],"deleted":[]}
+```
+
+Then open the live page, use “Log in via events”, and post a message. A missing
+or mismatched secret leaves the panel hidden (stream) or returns `401` from the
+identity API (events).
 
 Inspect the test stream:
 
@@ -140,7 +204,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Include contract:** set `$const`, `$pageTitle`, and `$activePage` (`live` or `recordings`) before including `includes/header.php`. Footer inclusion expects `$activePage`; it closes `<main>`, the container, `<body>`, and `<html>`. Put page-specific JS before the footer include.
 - **Direct-access guards:** both includes call `http_response_code(404)` and exit when their required variables are absent, so `/includes/*.php` is not a useful public endpoint.
 - **Shared code belongs in includes:** head assets, nav, active-link state, footer, player initialization, autoplay, and viewer polling are shared. Avoid reintroducing copies in the page files.
-- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');`. Shared settings such as `hlsUrl` belong there. Branding overrides and the admin password come from the untracked `site-config.php` at the repo root; `const.php` exposes only `titlePrefix`, `header`, and `footerText` from it.
+- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');`. Shared settings such as `hlsUrl` belong there. Branding overrides, the admin password, `chatEnabled`, and `chatSsoSecret` come from the untracked `site-config.php` at the repo root; `const.php` exposes only `titlePrefix`, `header`, `footerText`, `chatEventsUrl`, and the computed boolean `chatEnabled` from it. The secret itself must never reach `$const` or any response.
 - **Deterministic filesystem paths:** use `__DIR__` for includes and media paths. Do not introduce CWD-relative paths.
 - **Recordings routing:** keep `recordings.php` flat in `public_html`; do not recreate a `recordings/` directory. The URL mapping lives in `docker/nginx/config/nginx.conf`.
 - **Media location:** `rec/` belongs above `public_html`. nginx maps `/rec/` with `root /opt/www`; PHP uses `__DIR__.'/../rec'`. Do not serve it by placing media back under the docroot.
@@ -149,6 +213,8 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Recording names:** saved files are `test-YYYY-MM-DD-HH-MM-SS.mp4` in the host timezone. `formatName()` accepts an optional prefix and optional seconds, so keep both minute and second forms working.
 - **Local vendor assets:** all page CSS/JS comes from `public_html/assets/vendor/`. No CDN links or SRI attributes remain. When upgrading, download the full distribution, commit it under `assets/vendor/`, and update the paths in `includes/header.php`.
 - **Autoplay:** the live `<video-js>` has `autoplay muted playsinline`; the footer also calls `player.muted(true)` and `player.play()` in `player.ready()`. Keep `muted` — browsers block unmuted autoplay.
+- **Chat security:** message text is untrusted. Render it with `textContent`/`adminEsc`, never `innerHTML`. Only `POST` may mutate chat state, and every POST requires a same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`. The HMAC secret comes only from `site-config.php`; the events token is verified with `hash_equals`, and tampered or expired tokens are rejected.
+- **Chat storage:** all mutations go through `includes/chat_store.php` (exclusive `flock`, `tmp` + `rename`); do not append or truncate `var/chat/` files directly. Readers never lock. `var/chat/` stays above the docroot.
 - **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `formatTitle`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`.
 - **Template syntax:** `recordings.php` uses alternative control syntax (`if (...): ... else: ... endif;`, `foreach (...): ... endforeach;`).
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
@@ -167,12 +233,18 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
 | `public_html/includes/footer.php` | Shared footer, player init/autoplay, viewer polling, closing tags |
 | `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
+| `public_html/chat.php` | Chat JSON API: public history, SSO token exchange, posting |
+| `public_html/chat.js` | Live-page chat client: silent SSO, incremental feed, composer |
+| `public_html/includes/chat_token.php` | JWT verification and signed `stream_chat` cookie helpers |
+| `public_html/includes/chat_store.php` | JSONL store, retention, cap, tombstones, clear, rate limit |
+| `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
+| `tests/chat_store_test.php` | TAP-style tests for the JSONL store and rate limit |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
-| `public_html/const.php` | Branding defaults and `hlsUrl`; merges overrides from `site-config.php` |
-| `public_html/admin.php` | Admin UI: login, branding, recording deletion |
+| `public_html/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`; merges overrides and computes `chatEnabled` from `site-config.php` |
+| `public_html/admin.php` | Admin UI: login, branding, recording deletion, chat moderation |
 | `public_html/includes/format.php` | Shared `formatName()` recording-name formatter |
-| `site-config.example.php` | Template for the untracked root config (password + branding) |
+| `site-config.example.php` | Template for the untracked root config (password, branding, chat toggle and secret) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
 | `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
 | `public_html/stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
@@ -185,7 +257,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `docker/recorder/record-cut.sh` | Local-only CLI used by `make record-cut` |
 | `docker/nginx/config/nginx.conf` | Docroot, rewrites, PHP-FPM upstream, `/rec/`, `/hls/` |
 | `docker/php/Dockerfile` | PHP 8.5-FPM image and `allow_url_fopen` setting |
-| `docker-compose.yml` | nginx, PHP, stream, and recorder services; bind mounts; `hls-data` volume |
+| `docker-compose.yml` | nginx (`${STREAM_PORT:-80}:80`), PHP, stream, and recorder services; bind mounts; `hls-data` volume |
 | `Makefile` | `up`, `down`, `logs`, `sh`, `record-cut`, `help` targets |
 | `.gitignore` | Ignores `.env`, `.idea`, `.vscode`, and `rec/*` except `.gitkeep` |
 
@@ -193,24 +265,30 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 - **Docker:** required local runtime; Compose uses `nginx:alpine`, `php:8.5-fpm`, and a locally built `alpine:3.22` + ffmpeg image. The project root mounts at `/opt/www`; `hls-data` mounts at `/hls` (stream) and `/opt/hls` (nginx).
 - **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
-- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, mbstring, or `xsl` extension is needed; the admin page uses core PHP sessions (default save path, `/tmp` in the Docker image).
+- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, mbstring, or `xsl` extension is needed: chat length checks use `mb_strlen` when present and fall back to `preg_match_all('//u')`; the admin page uses core PHP sessions (default save path, `/tmp` in the Docker image).
 - **Frontend:** fully local assets; no CDN. Page scripts are vanilla JS (no jQuery). Bootstrap 5.3.9 CSS is loaded on every page, along with its bundle JS (no page currently uses a JS component). video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
 - **Autoplay policy:** live playback starts muted; unmuted autoplay would be blocked in most browsers.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
 - **Recorder:** Alpine ffmpeg; it records the HLS stream with `-re -t $RECORD_INTERVAL` (default 3600), `-c copy`, and `+faststart`. It mounts `${WWW_ROOT}/rec` at `/rec`, uses the host `/etc/localtime`, and depends on nginx. It exposes no network port.
 - **Manual rotation:** local-only via `docker compose exec -T recorder /usr/local/bin/record-cut` (wrapped by `make record-cut`). nginx explicitly returns 404 for `/record/*`; there is no HTTP control endpoint.
 - **Automatic rotation:** `ffmpeg -t` stops the current recording after `RECORD_INTERVAL` seconds, the loop saves it, and a new recording starts immediately.
-- **Ports:** nginx publishes port 80. Production runs `hls-view-counter` on `127.0.0.1:9966`; Docker local has no such backend and uses the page-ping fallback (`var/viewers.json`).
+- **Ports:** nginx publishes `${STREAM_PORT:-80}:80` (default 80, `STREAM_PORT=8080` when events runs on host port 80). Production runs `hls-view-counter` on `127.0.0.1:9966`; Docker local has no such backend and uses the page-ping fallback (`var/viewers.json`).
 - **Package manager:** none for the app. Do not assume `composer install` or `npm install` applies; vendored frontend files are committed directly.
-- **Compose env:** `.env` is ignored; copy it from `.env.example`. `WWW_ROOT` controls the bind-mount source and media path; `RECORD_INTERVAL` is the automatic rotation interval in seconds (default 3600).
+- **Compose env:** `.env` is ignored; copy it from `.env.example`. `STREAM_PORT` is the host port for nginx (default 80), `WWW_ROOT` controls the bind-mount source and media path, and `RECORD_INTERVAL` is the automatic rotation interval in seconds (default 3600).
 
 ## Testing & QA
 
-- **No automated tests, linters, or CI exist.** There is no PHPUnit/Pest/Codeception, no test directory, and no coverage configuration. The only automated checks are `php -l`, route checks, and stream probes.
+- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Two plain-PHP TAP-style test files live in `tests/` (`chat_token_test.php`, `chat_store_test.php`); run them with `php tests/<name>.php`. Other checks are `php -l`, route checks, and stream probes.
 - **Syntax check after edits:**
   ```bash
   find public_html -name '*.php' -print0 | xargs -0 -n1 php -l
   ```
+- **Chat tests:**
+  ```bash
+  php tests/chat_token_test.php
+  php tests/chat_store_test.php
+  ```
+  Both files print TAP `ok` lines and exit non-zero on failure.
 - **Docker smoke test after edits:**
   ```bash
   make up
@@ -223,6 +301,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin/         # 200
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/includes/header.php  # 404
   curl -s http://127.0.0.1/hls/main.m3u8                                # #EXTM3U playlist
+  curl -s 'http://127.0.0.1/chat.php?action=history&after_id=0'         # enabled JSON, or 503 when chat is off
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/chat.php?action=post  # 403 without Origin/XHR
   ```
 - **Local assets:**
   ```bash
@@ -255,5 +335,6 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   3. `/recordings` returns 200 directly (nginx rewrite, no redirect) and lists files from `rec/`; `?file=<name>` selects the file; clicking a recording swaps the source and updates `document.title`/URL without reload; an empty directory shows “No recordings found”.
   4. For listing/media QA, use prefixed samples such as `rec/test-2025-01-04-15-30.mp4` or `rec/test-2025-01-04-15-30-45.mp4` and remove them afterward. `formatName()` accepts an optional prefix and optional seconds; names without a prefix still parse when they contain the full date/time.
   5. Deleting `rec/` is a known failure on PHP 8 (`HTTP 500`, `array_diff()` TypeError), not a valid empty state.
-  6. With `make admin-init`, `/admin` returns 200 with a login form; a wrong password is rejected with ~1 s delay; the right one shows Branding + Recordings; saving changes `/` and the footer text (values are escaped); deleting a recording removes it from `rec/` and `/recordings`; `Delete all` leaves only `.gitkeep`; a POST without a valid CSRF token returns 403.
-- **Coverage expectations:** none. Automated coverage is currently not part of the project.
+  6. With `make admin-init`, `/admin` returns 200 with a login form; a wrong password is rejected with ~1 s delay; the right one shows Branding + Recordings + Chat; saving changes `/` and the footer text (values are escaped); deleting a recording removes it from `rec/` and `/recordings`; `Delete all` leaves only `.gitkeep`; a POST without a valid CSRF token returns 403.
+  7. Chat with a matching secret: the panel appears on `/`; a guest sees history and the “Log in via events” link; after logging in on events the composer appears without a manual reload; a posted message shows for other browsers within ~3 s; Enter sends and Shift+Enter inserts a newline; a second message within 2 s is rejected; deleting it in `/admin` shows `Message deleted by moderator` in the feed; “Clear chat” empties every client after the next poll; with chat disabled the panel disappears and `/chat.php` returns 503.
+- **Coverage expectations:** no coverage measurement. The two files under `tests/` are the only automated tests.
