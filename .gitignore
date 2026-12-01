@@ -12,6 +12,9 @@
 # Runtime state for the live viewer counter.
 /var/*
 
+# Local admin password and editable branding (copy from site-config.example.php).
+/site-config.php
+
 # Staged production binary (built from the external hls-view-counter repo).
 /bin/
 

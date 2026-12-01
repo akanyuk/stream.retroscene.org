@@ -21,7 +21,7 @@ $activePage = isset($activePage) ? $activePage : '';
         <link href="/assets/vendor/videojs/video-js-8.24.2.min.css" rel="stylesheet">
         <script src="/assets/vendor/videojs/video-8.24.2.min.js"></script>
 
-        <title><?php echo $pageTitle?></title>
+        <title><?php echo htmlspecialchars($pageTitle, ENT_QUOTES, 'UTF-8')?></title>
 </head>
 
 <body class="text-center">
@@ -29,7 +29,7 @@ $activePage = isset($activePage) ? $activePage : '';
                 <header class="masthead mb-auto">
                         <div class="inner">
                                 <h3 class="masthead-brand">
-                                        <?php echo $const['header']?>
+                                        <?php echo htmlspecialchars($const['header'], ENT_QUOTES, 'UTF-8')?>
                                         <span id="num-viewers" class="badge text-bg-primary badge-viewers" title="Viewers count"></span>
                                 </h3>
                                 <nav class="nav nav-masthead justify-content-center">
