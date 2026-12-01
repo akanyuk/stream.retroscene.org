@@ -269,10 +269,6 @@ body {
 }
 
 @media (min-width: 992px) {
-  .live-layout {
-    min-height: 420px;
-  }
-
   .live-layout > .col-lg-4 {
     position: relative;
   }

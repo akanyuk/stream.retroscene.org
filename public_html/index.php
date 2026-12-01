@@ -2,6 +2,9 @@
 $const = include(__DIR__.'/const.php');
 $pageTitle = $const['titlePrefix'].' / live';
 $activePage = 'live';
+$chatScheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && strcasecmp($_SERVER['HTTPS'], 'off') !== 0) ? 'https' : 'http';
+$chatReturnTo = $chatScheme.'://'.(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '')
+        .(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/');
 include __DIR__.'/includes/header.php';
 ?>
                         <div class="row g-3 live-layout">
@@ -18,7 +21,7 @@ include __DIR__.'/includes/header.php';
                                                 <button id="chat-new" class="chat-new" type="button" hidden>0 new messages &darr;</button>
                                                 <div id="chat-status" class="chat-status" role="status"></div>
                                                 <div id="chat-login" class="chat-login" hidden>
-                                                        <a id="chat-login-link" href="<?php echo htmlspecialchars(rtrim($const['chatEventsUrl'], '/').'/sso', ENT_QUOTES, 'UTF-8')?>">Log in via events</a> to chat.
+                                                        <a id="chat-login-link" href="<?php echo htmlspecialchars(rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode($chatReturnTo), ENT_QUOTES, 'UTF-8')?>">Log in via events</a> to chat.
                                                 </div>
                                                 <form id="chat-form" class="chat-composer" hidden>
                                                         <textarea id="chat-text" class="chat-text" maxlength="1000" rows="1" placeholder="Message…"></textarea>
