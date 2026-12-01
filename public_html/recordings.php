@@ -73,19 +73,21 @@ include __DIR__.'/includes/header.php';
                         </div>
 <?php endif; ?>
 <script>
-$(document).ready(function(){
-        $('a[id="recording"]').click(function(e){
+document.querySelectorAll('a[id="recording"]').forEach(function (link) {
+        link.addEventListener('click', function (e) {
                 e.preventDefault();
 
-                $('a[id="recording"]').removeClass('active');
-                $(this).addClass('active');
+                document.querySelectorAll('a[id="recording"]').forEach(function (l) {
+                        l.classList.remove('active');
+                });
+                this.classList.add('active');
 
-                var title = "<?php echo $const['titlePrefix']?> / Recordings / " + $(this).text();
+                var title = "<?php echo $const['titlePrefix']?> / Recordings / " + this.textContent;
                 document.title = title;
-                window.history.pushState('', title, '?file=' + $(this).data('file'));
+                window.history.pushState('', title, '?file=' + encodeURIComponent(this.dataset.file));
 
                 player.pause();
-                player.src("/rec/" + $(this).data('file'));
+                player.src('/rec/' + this.dataset.file);
                 player.load();
                 player.play();
         });
