@@ -54,6 +54,55 @@ assert_same(
     chatStoreDir()
 );
 
+// A missing store is an empty store with a fresh epoch, not an error.
+$emptyDir = $root . '/empty';
+mkdir($emptyDir, 0775, true);
+$empty = chatStoreRead($emptyDir, 1000);
+assert_same('missing store is empty', [], $empty['messages']);
+assert_same('missing store returns a fresh 32 hex epoch', 1, preg_match('/^[0-9a-f]{32}$/', $empty['epoch']));
+
+// Unreadable log: fail closed and never overwrite the path.
+$brokenDir = $root . '/broken';
+mkdir($brokenDir, 0775, true);
+file_put_contents($brokenDir . '/state.json', json_encode(['next_id' => 1, 'epoch' => str_repeat('b', 32)]));
+mkdir($brokenDir . '/messages.jsonl', 0775, true);
+assert_same('read returns false when the log cannot be read', false, chatStoreRead($brokenDir, 1000));
+assert_same('append returns false when the log cannot be read', false, chatStoreAppend($brokenDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'x', 'posted' => 1000], 1000));
+assert_same('delete returns false when the log cannot be read', false, chatStoreDelete($brokenDir, 1));
+assert_same('clear returns false when the log cannot be read', false, chatStoreClear($brokenDir));
+assert_same('failed append does not overwrite the log', true, is_dir($brokenDir . '/messages.jsonl'));
+rmdir($brokenDir . '/messages.jsonl');
+$recovered = chatStoreAppend($brokenDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'recovered', 'posted' => 1000], 1000);
+assert_same('append works after the unreadable log is cleaned up', 1, $recovered['id']);
+assert_same('read works after the unreadable log is cleaned up', ['recovered'], array_column(chatStoreRead($brokenDir, 1000)['messages'], 'text'));
+
+// Unparsable state: fail closed on both read and mutation.
+$badStateDir = $root . '/badstate';
+mkdir($badStateDir, 0775, true);
+chatStoreAppend($badStateDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'seed', 'posted' => 1000], 1000);
+file_put_contents($badStateDir . '/state.json', '{broken');
+assert_same('read returns false for unparsable state', false, chatStoreRead($badStateDir, 1000));
+assert_same('append returns false for unparsable state', false, chatStoreAppend($badStateDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'x', 'posted' => 1001], 1001));
+
+// Unreadable rate state: fail closed so the caller rejects the post.
+$rateFailDir = $root . '/ratefail';
+mkdir($rateFailDir, 0775, true);
+mkdir($rateFailDir . '/rate.json', 0775, true);
+assert_same('rate returns false when rate state cannot be read', false, chatStoreRateAllowed($rateFailDir, 42, 1000));
+
+// Atomic write failure: the mutation reports false and leaves the log intact.
+$writeFailDir = $root . '/writefail';
+mkdir($writeFailDir, 0775, true);
+chatStoreAppend($writeFailDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'seed', 'posted' => 1000], 1000);
+chmod($writeFailDir, 0555);
+try {
+    $failedAppend = chatStoreAppend($writeFailDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'blocked', 'posted' => 1001], 1001);
+    assert_same('append returns false when the atomic write fails', false, $failedAppend);
+    assert_same('failed write leaves the log unchanged', ['seed'], array_column(chatStoreRead($writeFailDir, 1001)['messages'], 'text'));
+} finally {
+    chmod($writeFailDir, 0775);
+}
+
 $first = chatStoreAppend($dir, ['uid' => 7, 'name' => 'Ada', 'text' => 'hello', 'posted' => 1000], 1000);
 $second = chatStoreAppend($dir, ['uid' => 8, 'name' => 'Bob', 'text' => 'hi', 'posted' => 1001], 1001);
 assert_same('append assigns id 1', 1, $first['id']);
