@@ -1,6 +1,6 @@
 # stream.retroscene.org
 
-Seasonal live-stream portal for retroscene demo parties: live HLS player, recordings archive, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
+Seasonal live-stream portal for retroscene demo parties: a single-page live HLS player with chat and a recordings offcanvas, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
 
 ## Stack
 
@@ -16,8 +16,8 @@ All frontend dependencies are committed under `public_html/assets/vendor/` (Boot
 
 ```text
 public_html/                 nginx document root
-  index.php                  live-stream page
-  recordings.php             recordings archive page (URL: /recordings)
+  index.php                  single page: player, chat, recordings offcanvas
+  recordings.php             301 redirect for old /recordings links
   admin.php                  admin UI (URL: /admin, no navigation link)
   includes/header.php        shared head, nav, and <main> opening
   includes/footer.php        shared footer, player init, viewer polling
@@ -66,7 +66,7 @@ make help   # list targets
 - The `stream` service loops `media/mf11.mp4` (`ffmpeg -stream_loop -1 -re`) and re-encodes it to H.264/AAC.
 - Output is live HLS: 2-second segments, a 6-segment sliding window, written to the shared `hls-data` volume.
 - nginx serves the playlist at `/hls/main.m3u8` and segments at `/hls/segment_*.ts`.
-- Both pages read the URL from `$const['hlsUrl']` (`/hls/main.m3u8`), so the same relative URL works locally and in production.
+- The page reads the live URL from `$const['hlsUrl']` (`/hls/main.m3u8`), so the same relative URL works locally and in production.
 - The source is 960×540 and is streamed at native resolution without cropping.
 - Inspect the stream:
 
@@ -91,8 +91,8 @@ make record-cut
 
 `make record-cut` runs `docker compose exec -T recorder /usr/local/bin/record-cut`. There is **no HTTP endpoint**: nginx returns `404` for `/record/...`. The manual command is not reachable from the web.
 
-- Files are written to `rec/` and appear in `/recordings` and at `/rec/<file>`.
-- Names use second resolution (`test-YYYY-MM-DD-HH-MM-SS.mp4`) and the host timezone; the recordings page also accepts the older minute form.
+- Files are written to `rec/` and appear in the Recordings offcanvas and at `/rec/<file>`.
+- Names use second resolution (`test-YYYY-MM-DD-HH-MM-SS.mp4`) and the host timezone; the archive list also accepts the older minute form.
 - Automatic rotation uses `ffmpeg -re -t 3600`; the recorder saves the fragment and immediately starts the next one.
 - `RECORD_INTERVAL` is in seconds and defaults to `3600`.
 
@@ -101,7 +101,7 @@ make record-cut
 | URL | Served by |
 |---|---|
 | `/` | `public_html/index.php` |
-| `/recordings` | nginx rewrite to `public_html/recordings.php` (`?file=<name>` selects a recording) |
+| `/recordings` | 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/admin` | nginx rewrite to `public_html/admin.php`; login, branding, recording deletion (direct link only) |
 | `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
