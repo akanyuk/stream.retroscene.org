@@ -159,6 +159,10 @@
 
   /**
    * Appends a record once; returns true when it was newly rendered.
+   *
+   * The feed cursor is not advanced here: only applyHistory() moves it from a
+   * server response. Otherwise a message posted locally would hide a
+   * concurrent message with a smaller id, and the next poll would skip it.
    */
   function appendMessage(record) {
     var id = Number(record.id);
@@ -174,9 +178,6 @@
     var element = renderMessage(record);
     state.elements[id] = element;
     dom.messages.appendChild(element);
-    if (id > state.afterId) {
-      state.afterId = id;
-    }
     return true;
   }
 
