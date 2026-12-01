@@ -23,6 +23,12 @@ function assert_same(string $name, $expected, $actual): void {
     }
 }
 
+function skip(string $name): void {
+    global $assertions;
+    $assertions++;
+    echo "ok - $name # SKIP\n";
+}
+
 function remove_tree(string $path): void {
     if (!is_dir($path)) {
         if (is_file($path)) {
@@ -102,10 +108,19 @@ $writeFailDir = $root . '/writefail';
 mkdir($writeFailDir, 0775, true);
 chatStoreAppend($writeFailDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'seed', 'posted' => 1000], 1000);
 chmod($writeFailDir, 0555);
+// Root ignores directory permissions, so the chmod-based case only works for
+// an unprivileged user; verify the permission actually took effect instead of
+// trusting chmod().
+$writeProtected = !(function_exists('posix_geteuid') && posix_geteuid() === 0) && !is_writable($writeFailDir);
 try {
-    $failedAppend = chatStoreAppend($writeFailDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'blocked', 'posted' => 1001], 1001);
-    assert_same('append returns false when the atomic write fails', false, $failedAppend);
-    assert_same('failed write leaves the log unchanged', ['seed'], array_column(chatStoreRead($writeFailDir, 1001)['messages'], 'text'));
+    if ($writeProtected) {
+        $failedAppend = chatStoreAppend($writeFailDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'blocked', 'posted' => 1001], 1001);
+        assert_same('append returns false when the atomic write fails', false, $failedAppend);
+        assert_same('failed write leaves the log unchanged', ['seed'], array_column(chatStoreRead($writeFailDir, 1001)['messages'], 'text'));
+    } else {
+        skip('append returns false when the atomic write fails');
+        skip('failed write leaves the log unchanged');
+    }
 } finally {
     chmod($writeFailDir, 0775);
 }
@@ -182,8 +197,22 @@ $cleared = chatStoreRead($clearDir, 1000);
 assert_same('clear empties the message list', [], $cleared['messages']);
 assert_same('clear keeps the epoch format', 1, preg_match('/^[0-9a-f]{32}$/', $cleared['epoch']));
 assert_same('clear generates a new epoch', true, $cleared['epoch'] !== $epochBefore);
+$stateAfterClear = json_decode((string)file_get_contents($clearDir . '/state.json'), true);
+assert_same('clear keeps next_id', 2, (int)$stateAfterClear['next_id']);
 $afterClear = chatStoreAppend($clearDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'two', 'posted' => 1002], 1002);
 assert_same('append after clear keeps the id sequence', 2, $afterClear['id']);
+
+// Clear ordering: the log is emptied before the epoch changes, so a lock-free
+// reader in the window between the two renames sees the old epoch and an empty
+// feed, never the new epoch together with the old messages.
+$orderDir = $root . '/order';
+mkdir($orderDir, 0775, true);
+chatStoreAppend($orderDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'stale', 'posted' => 1000], 1000);
+$orderEpoch = chatStoreRead($orderDir, 1000)['epoch'];
+file_put_contents($orderDir . '/messages.jsonl', '');
+$midClear = chatStoreRead($orderDir, 1000);
+assert_same('reader between clear writes sees an empty feed', [], $midClear['messages']);
+assert_same('reader between clear writes sees the old epoch', $orderEpoch, $midClear['epoch']);
 
 // Rate limit: 2 s interval and at most 10 accepted posts in a 30 s window.
 $rateDir = $root . '/rate';

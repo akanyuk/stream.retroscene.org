@@ -164,6 +164,9 @@ function chatStoreDelete(string $dir, int $id): bool {
 /**
  * Deletes every message and starts a new epoch; the id sequence continues.
  *
+ * The log is emptied first and state.json is replaced afterwards, so a
+ * lock-free reader never observes a new epoch together with old messages.
+ *
  * Returns false on any lock, read or write failure.
  */
 function chatStoreClear(string $dir): bool {
@@ -190,11 +193,16 @@ function chatStoreClear(string $dir): bool {
             }
             $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
         }
-        $state['epoch'] = chatStoreNewEpoch();
-        if (!chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+        // Readers never lock, so write the empty log before the new epoch.
+        // In the window between the two renames a reader can still see the old
+        // epoch with an already emptied log (an empty feed), which is harmless;
+        // the opposite order would briefly show a new epoch with the old
+        // messages and make clients re-fetch history they just cleared.
+        if (!chatStoreWriteAtomic($dir . '/messages.jsonl', '')) {
             return false;
         }
-        if (!chatStoreWriteAtomic($dir . '/messages.jsonl', '')) {
+        $state['epoch'] = chatStoreNewEpoch();
+        if (!chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
             return false;
         }
         return true;

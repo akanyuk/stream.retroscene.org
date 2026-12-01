@@ -501,8 +501,11 @@
     if (!text) {
       return;
     }
-    if (text.length > MAX_LENGTH) {
-      text = text.slice(0, MAX_LENGTH);
+    // Count and slice by code points, matching the server's UTF-8 length check;
+    // string.length would count surrogate pairs as two and reject emoji early.
+    var codePoints = Array.from(text);
+    if (codePoints.length > MAX_LENGTH) {
+      text = codePoints.slice(0, MAX_LENGTH).join('');
     }
 
     state.submitting = true;
@@ -561,7 +564,7 @@
     if (!dom.count) {
       return;
     }
-    dom.count.textContent = dom.text.value.length + '/' + MAX_LENGTH;
+    dom.count.textContent = Array.from(dom.text.value).length + '/' + MAX_LENGTH;
   }
 
   function setStatus(text) {
