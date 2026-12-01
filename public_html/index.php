@@ -97,5 +97,5 @@ window.streamLive = {
 };
 window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
-<script src="/chat.js"></script>
+<script src="/assets/js/chat.js"></script>
 <?php include __DIR__.'/includes/footer.php'; ?>

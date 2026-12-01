@@ -25,7 +25,7 @@ function adminPageStart($title) {
         <meta name="robots" content="noindex,nofollow">
         <title><?php echo adminEsc($title)?></title>
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
-        <link href="/cover.css" rel="stylesheet">
+        <link href="/assets/css/cover.css" rel="stylesheet">
         <style>
                 html { background-color: transparent; }
                 body.admin-body { display: block; text-align: left; box-shadow: none; background-image: none; }

@@ -46,7 +46,7 @@ if ($icon !== '') {
 
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
         <script src="/assets/vendor/bootstrap/bootstrap-5.3.9.bundle.min.js"></script>
-        <link href="/cover.css" rel="stylesheet">
+        <link href="/assets/css/cover.css" rel="stylesheet">
 
         <link href="/assets/vendor/videojs/video-js-8.24.2.min.css" rel="stylesheet">
         <script src="/assets/vendor/videojs/video-8.24.2.min.js"></script>

@@ -18,7 +18,7 @@ There is no framework, database, or asset build. Frontend dependencies (Bootstra
 Browser
   └─ nginx :80 (published as ${STREAM_PORT:-80})
        ├─ /, /stats.php, /recordings (301), /admin (rewrites), /chat.php ──fastcgi──> php:9000 (PHP 8.5-FPM)
-       │     ├─ index.php ──> includes/header.php + includes/footer.php + chat.js + live.js
+       │     ├─ index.php ──> includes/header.php + includes/footer.php + /assets/js/chat.js + /assets/js/live.js
        │     │    ├─ scandir ../rec/ ──> recordings offcanvas
        │     │    ├─ fetch /stats.php every 10 s
        │     │    └─ chat: fetch /chat.php?action=history every 3 s
@@ -28,9 +28,8 @@ Browser
        ├─ /rec/<file> ── static files from rec/ above the docroot
        ├─ /record/* ── 404 (manual rotation is local-only)
        ├─ /hls/main.m3u8, /hls/*.ts ── hls-data volume
-       └─ /stat.xsl ── static nginx-rtmp statistics stylesheet
 
-events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> chat.js ──> /chat.php?action=auth
+events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> /assets/js/chat.js ──> /chat.php?action=auth
 stream (ffmpeg) ── loops media/mf11.mp4 ── writes HLS ──> hls-data volume
 recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/test-*.mp4
 stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
@@ -40,14 +39,14 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - The nginx and PHP services bind-mount the project root to `/opt/www`; nginx sets `root /opt/www/public_html`.
 - There is no separate recordings page. nginx rewrites both `/recordings` and `/recordings/` to `public_html/recordings.php`, which 301-redirects to `/` (or `/?file=<name>`) so old links and bookmarks keep working.
 - `rec/` sits at the repository root, one level above `public_html/`. nginx serves it at `/rec/` with a location-level `root /opt/www`; PHP scans `__DIR__.'/../rec'`.
-- `public_html/index.php` is the single page: it scans `rec/`, validates `$_GET['file']` against that list, renders the player (live HLS or `/rec/<file>`), the chat panel, and the recordings offcanvas, then includes the shared header/footer. The nav `Live`/`Recordings` links are client-side: `live.js` swaps the video source, `document.title` and the `?file=` URL without a reload, and opens the offcanvas through Bootstrap.
+- `public_html/index.php` is the single page: it scans `rec/`, validates `$_GET['file']` against that list, renders the player (live HLS or `/rec/<file>`), the chat panel, and the recordings offcanvas, then includes the shared header/footer. The nav `Live`/`Recordings` links are client-side: `/assets/js/live.js` swaps the video source, `document.title` and the `?file=` URL without a reload, and opens the offcanvas through Bootstrap.
 - `public_html/recordings.php` is now only a redirect controller: `/recordings` and `/recordings?file=<name>` become 301 to `/` and `/?file=<name>`.
 - `public_html/admin.php` is the admin entry point. nginx rewrites `/admin` and `/admin/` to it (direct link only; no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `icon`, `iconLink`, `footerText`), and deletes finalized `rec/*.mp4` files individually or all at once. `header` may contain HTML and is rendered raw (admin-controlled, max 1000 characters); `titlePrefix` and `footerText` stay plain text. `icon` is an optional image URL or root-relative path, shown 32 px high and proportional before the header; `iconLink` is its optional http(s) target. When `icon` is empty but `iconLink` is set, the events favicon of that origin is used. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
-- `public_html/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/chat.js` is the live-page client. Both are described in “Chat” below.
+- `public_html/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/assets/js/chat.js` is the live-page client. Both are described in “Chat” below.
 - `public_html/includes/chat_token.php` verifies the events JWT and encodes/decodes the signed `stream_chat` cookie; token signing exists only for tests and fixtures. `public_html/includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, full-width header/nav (including the offcanvas trigger), and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`; `$viewingRecording` marks the Recordings nav item when the page was loaded with `?file=`.
-- `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player`, autoplays the initial source muted, runs the shared viewer-count polling, and loads `live.js` on the live page.
-- `public_html/live.js` owns the single-page switching: recording-link clicks, `Live` clicks, `popstate`, `?file=` deep links, nav active state and titles; it uses the `window.streamLive` config emitted by `index.php`.
+- `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player`, autoplays the initial source muted, runs the shared viewer-count polling, and loads `/assets/js/live.js` on the live page.
+- `public_html/assets/js/live.js` owns the single-page switching: recording-link clicks, `Live` clicks, `popstate`, `?file=` deep links, nav active state and titles; it uses the `window.streamLive` config emitted by `index.php`.
 - `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
 - The `stream` service runs `ffmpeg -re -stream_loop -1` on `media/mf11.mp4`, encodes H.264/AAC at the source resolution, and writes 2-second HLS segments (`hls_time 2`, `hls_list_size 6`, `delete_segments`) to the `hls-data` volume.
 - nginx mounts that volume read-only at `/opt/hls` and serves `/hls/` with HLS MIME types, `Cache-Control: no-cache`, and permissive CORS.
@@ -81,7 +80,7 @@ Config keys:
 
 - `chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
 - `auth` verifies the events token (`iss` = events base URL, `aud` = `stream`, unexpired `exp`) with `chatSsoSecret`, requires a numeric `sub` and a string `realname`, then sets the HttpOnly `stream_chat` cookie (24 h, `SameSite=Lax`, `Secure` on HTTPS) signed with the same secret. `post` accepts 1–256 UTF-8 characters, strips control characters, collapses runs of blank lines to one, and appends `uid`, `name`, `text`, `posted`, `deleted`.
-- `chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
+- `/assets/js/chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
 - The store is `var/chat/` (above the docroot): `messages.jsonl`, `state.json` (`next_id`, `epoch`), `rate.json`, `chat.lock`. Writers take an exclusive `flock` and replace files through `tmp` + `rename`; readers do not lock. Retention is 24 h, the history is capped at 5000 messages, and posting is limited to 1 message per 2 s and 10 per 30 s per user id.
 - Admin moderation is the Chat section of `/admin`: the enable/disable toggle writes `chatEnabled` to `site-config.php`; the page lists the latest 200 messages, deletes one (tombstone `Message deleted by moderator`) or clears the log (new `epoch`, ids keep counting).
 
@@ -92,11 +91,12 @@ Config keys:
 | `public_html/` | nginx document root; all public web files |
 | `public_html/includes/` | Shared `header.php` and `footer.php` partials |
 | `public_html/assets/vendor/` | Committed Bootstrap and video.js CSS/JS |
+| `public_html/assets/css/`, `public_html/assets/js/` | Site CSS (`cover.css`) and JS (`chat.js`, `live.js`) |
 | `public_html/recordings.php` | 301 redirect for old `/recordings?file=` links; the archive is the offcanvas panel on `/` |
 | `public_html/admin.php` | Admin UI; URL `/admin` is an nginx rewrite, no nav entry |
 | `public_html/chat.php` | Chat JSON API (`history`, `auth`, `post`) |
-| `public_html/chat.js` | Live-page chat client: history polling, silent SSO, composer |
-| `public_html/live.js` | Single-page player switching: live HLS vs recording, offcanvas, `?file=`, nav/title state |
+| `public_html/assets/js/chat.js` | Live-page chat client: history polling, silent SSO, composer |
+| `public_html/assets/js/live.js` | Single-page player switching: live HLS vs recording, offcanvas, `?file=`, nav/title state |
 | `public_html/includes/chat_token.php` | JWT verification and `stream_chat` cookie encode/decode |
 | `public_html/includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
@@ -227,16 +227,16 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Recording names:** saved files are `test-YYYY-MM-DD-HH-MM-SS.mp4` in the host timezone. `formatName()` accepts an optional prefix and optional seconds, so keep both minute and second forms working.
 - **Local vendor assets:** all page CSS/JS comes from `public_html/assets/vendor/`. No CDN links or SRI attributes remain. When upgrading, download the full distribution, commit it under `assets/vendor/`, and update the paths in `includes/header.php`.
 - **Autoplay:** the live `<video-js>` has `autoplay muted playsinline`; the footer also calls `player.muted(true)` and `player.play()` in `player.ready()`. Keep `muted` — browsers block unmuted autoplay.
-- **Chat colours:** the message body colour is a stable FNV-1a hash of the author name into 8 bright palette colours (`chat.js`); keep it deterministic across visits, and keep links inside a message at `color: inherit`. Tombstones ignore the colour and use the muted smaller style.
-- **Viewer count and recording label:** the nav Live link shows `Live (N)`; `footer.php` updates it from `/stats.php?live=1` only in live mode. While a recording plays, `live.js` leaves the link as plain `Live` and shows `Playing: <date>` under the video. There is no separate status badge or `#stream-status` element.
+- **Chat colours:** the message body colour is a stable FNV-1a hash of the author name into 8 bright palette colours (`/assets/js/chat.js`); keep it deterministic across visits, and keep links inside a message at `color: inherit`. Tombstones ignore the colour and use the muted smaller style.
+- **Viewer count and recording label:** the nav Live link shows `Live (N)`; `footer.php` updates it from `/stats.php?live=1` only in live mode. While a recording plays, `/assets/js/live.js` leaves the link as plain `Live` and shows `Playing: <date>` under the video. There is no separate status badge or `#stream-status` element.
 - **Chat security:** message text is untrusted. Render it with `textContent`/`adminEsc`, never `innerHTML`. Only `POST` may mutate chat state, and every POST requires a same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`. The HMAC secret comes only from `site-config.php`; the events token is verified with `hash_equals`, and tampered or expired tokens are rejected.
 - **Chat storage:** all mutations go through `includes/chat_store.php` (exclusive `flock`, `tmp` + `rename`); do not append or truncate `var/chat/` files directly. Readers never lock. `var/chat/` stays above the docroot.
 - **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `chat.php`), which are an accepted exception.
-- **Recordings list:** `index.php` scans `rec/`, sorts newest first, filters files newer than 5 seconds (in-progress recording), and renders them into the offcanvas; `live.js` reuses `data-file`/`data-title` to swap the player source and URL.
+- **Recordings list:** `index.php` scans `rec/`, sorts newest first, filters files newer than 5 seconds (in-progress recording), and renders them into the offcanvas; `/assets/js/live.js` reuses `data-file`/`data-title` to swap the player source and URL.
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
 - **No error-handling framework:** `stats.php` falls back to the page-ping counter when the `hls-view-counter` backend fails, and returns a zero count if its fallback state file cannot be opened; it does not propagate warnings.
-- **Paths and routing:** public URLs are root-absolute (`/cover.css`, `/chat.js`, `/live.js`, `/rec/<file>`, `/hls/main.m3u8`), so nginx must serve `public_html/` at the domain root. `/rec/` is intentionally excluded from the PHP fallback; `/hls/` comes from the shared volume.
+- **Paths and routing:** public URLs are root-absolute (`/assets/css/cover.css`, `/assets/js/chat.js`, `/assets/js/live.js`, `/rec/<file>`, `/hls/main.m3u8`), so nginx must serve `public_html/` at the domain root. Old `/cover.css`, `/chat.js` and `/live.js` URLs 301 to their `assets/` paths; `/stat.xsl` returns 404. `/rec/` is intentionally excluded from the PHP fallback; `/hls/` comes from the shared volume.
 - **No BOM:** pages and includes are UTF-8 without a BOM; do not reintroduce one before `<?php`.
 - **Formatting:** indentation is mixed; tracked files are executable (`100755`). Match surrounding style and keep diffs small.
 
@@ -247,10 +247,10 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/index.php` | Single page: player, chat panel, recordings offcanvas, `?file=` validation |
 | `public_html/recordings.php` | 301 redirect from old `/recordings[?file=]` links to `/` |
 | `public_html/includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
-| `public_html/includes/footer.php` | Shared footer, player init/autoplay, viewer polling, `live.js`, closing tags |
+| `public_html/includes/footer.php` | Shared footer, player init/autoplay, viewer polling, `/assets/js/live.js`, closing tags |
 | `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
 | `public_html/chat.php` | Chat JSON API: public history, SSO token exchange, posting |
-| `public_html/chat.js` | Live-page chat client: silent SSO, incremental feed, composer |
+| `public_html/assets/js/chat.js` | Live-page chat client: silent SSO, incremental feed, composer |
 | `public_html/includes/chat_token.php` | JWT verification and signed `stream_chat` cookie helpers |
 | `public_html/includes/chat_store.php` | JSONL store, retention, cap, tombstones, clear, rate limit |
 | `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
@@ -262,8 +262,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `public_html/includes/format.php` | Shared `formatName()` recording-name formatter |
 | `site-config.example.php` | Template for the untracked root config (password, branding, `icon`/`iconLink`, chat toggle and secret) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
-| `public_html/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
-| `public_html/stat.xsl` | nginx-rtmp stats stylesheet (deployment artifact, not app UI) |
+| `public_html/assets/css/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
 | `public_html/favicon.ico` | Site icon |
 | `rec/` | Recording media above the docroot; `.gitkeep` keeps the directory |
 | `media/mf11.mp4` | Looping source for the local test stream (960×540, H.264/AAC) |
