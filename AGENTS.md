@@ -43,7 +43,7 @@ stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
 - `public_html/recordings.php` sets the same variables, scans `rec/`, validates `$_GET['file']` with `file_exists`, and renders either “No recordings found” or a player plus media list. Its page-specific click script runs before the footer include.
 - `public_html/admin.php` is the admin entry point. nginx rewrites `/admin` and `/admin/` to it (direct link only; no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `footerText`), and deletes finalized `rec/*.mp4` files individually or all at once. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
 - `public_html/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/chat.js` is the live-page client. Both are described in “Chat” below.
-- `public_html/includes/chat_token.php` signs/verifies the events JWT and the stream chat cookie; `public_html/includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
+- `public_html/includes/chat_token.php` verifies the events JWT and encodes/decodes the signed `stream_chat` cookie; token signing exists only for tests and fixtures. `public_html/includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
 - `public_html/includes/header.php` outputs the doctype, local CSS/JS, shared nav, and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`.
 - `public_html/includes/footer.php` closes `<main>`, emits the footer, initializes `player` when a player exists, autoplays the live stream (muted), and runs the shared viewer-count polling.
 - `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
@@ -132,8 +132,14 @@ STREAM_PORT=8080 docker compose up -d
 
 Local chat testing needs both sites. Run the events repo on its usual
 `http://localhost/` (port 80) and stream on `http://localhost:8080/`, then in
-`site-config.php` set `chatEnabled` to `true` and `chatSsoSecret` to exactly the
-same value as events `sso.chat_secret`. In the events `config.local.php`, the
+`site-config.php` set `chatEnabled` to `true`, `chatSsoSecret` to exactly the
+same value as events `sso.chat_secret`, and `chatEventsUrl` to
+`http://localhost` (no port). The URL must match the events issuer: events
+signs `iss` with its `absolute_path`, which is `http://localhost` locally, and
+`chat.php` compares it with `rtrim(chatEventsUrl, '/')`. Without the override
+`const.php` keeps the default `https://events.retroscene.org`, so the token
+issuer never matches and the production `/sso` rejects the
+`http://localhost:8080` return URL. In the events `config.local.php`, the
 `'sso'` block also needs `chat_origins` to contain `http://localhost:8080` and a
 non-empty `chat_secret`; the tracked `config.local.php.example` already shows
 the local shape (the merge is shallow, so repeat all `sso` keys). Verify the
@@ -144,9 +150,14 @@ curl -s 'http://localhost:8080/chat.php?action=history&after_id=0'
 # {"enabled":true,"epoch":"...","messages":[],"deleted":[]}
 ```
 
-Then open the live page, use “Log in via events”, and post a message. A missing
-or mismatched secret leaves the panel hidden (stream) or returns `401` from the
-identity API (events).
+Then open the live page, use “Log in via events”, and post a message. Failure
+semantics: an empty events `sso.chat_secret` makes `/api/sso/identity` return
+`503 SSO is not configured`; a mismatched secret still returns `200` there,
+but stream `/chat.php?action=auth` rejects the JWT with `400`, and the panel
+stays visible because `chatEnabled` only requires a non-empty stream secret.
+`401` from the identity API means only that the events user is not logged in.
+Without a non-empty stream `chatSsoSecret` the panel is hidden and `/chat.php`
+returns `503`.
 
 Inspect the test stream:
 
@@ -302,7 +313,7 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/includes/header.php  # 404
   curl -s http://127.0.0.1/hls/main.m3u8                                # #EXTM3U playlist
   curl -s 'http://127.0.0.1/chat.php?action=history&after_id=0'         # enabled JSON, or 503 when chat is off
-  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/chat.php?action=post  # 403 without Origin/XHR
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/chat.php?action=post  # 403 without Origin/XHR while chat is enabled; 503 first when disabled
   ```
 - **Local assets:**
   ```bash
