@@ -54,6 +54,7 @@
       status: document.getElementById('chat-status'),
       form: document.getElementById('chat-form'),
       text: document.getElementById('chat-text'),
+      send: document.querySelector('#chat-form button[type="submit"]'),
       login: document.getElementById('chat-login'),
       loginLink: document.getElementById('chat-login-link'),
       count: document.querySelector('#chat-form .chat-count')
@@ -391,6 +392,7 @@
     }
     if (dom.form) {
       dom.form.hidden = false;
+      autosize();
     }
   }
 
@@ -573,9 +575,19 @@
 
   function autosize() {
     var element = dom.text;
-    if (!element) {
+    if (!element || !element.offsetHeight) {
       return;
     }
+
+    var style = window.getComputedStyle(element);
+    var lineHeight = parseFloat(style.lineHeight);
+    if (!isFinite(lineHeight) || lineHeight <= 0) {
+      lineHeight = 20;
+    }
+    var padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    var border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+    var oneLineHeight = Math.ceil(lineHeight + padding + border);
+
     element.style.height = 'auto';
     var next = element.scrollHeight;
     var max = maxComposerHeight();
@@ -583,6 +595,14 @@
       next = max;
     }
     element.style.height = next + 'px';
+
+    if (dom.send) {
+      if (element.offsetHeight <= oneLineHeight + 1) {
+        dom.send.style.height = element.offsetHeight + 'px';
+      } else {
+        dom.send.style.height = '';
+      }
+    }
   }
 
   function updateCount() {
