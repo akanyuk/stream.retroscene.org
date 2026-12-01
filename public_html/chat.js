@@ -13,8 +13,8 @@
   var NEAR_BOTTOM_PX = 48;
   var MAX_LENGTH = 256;
   var MESSAGE_COLORS = [
-    '#ff8a80', '#ffd180', '#ffff8d', '#b9f6ca',
-    '#80d8ff', '#b388ff', '#ff80ab', '#a7ffeb'
+    '#ff6b6b', '#ffb347', '#ffe066', '#7bed9f',
+    '#4dd0e1', '#b388ff', '#ff79c6', '#64ffda'
   ];
   var AUTH_TIMEOUT = 5000;
   var STATUS_TIMEOUT = 6000;
@@ -142,7 +142,9 @@
     element.classList.remove('tombstone');
     body.style.color = messageColor(record.name);
     body.textContent = '';
-    body.appendChild(parseLinks(record.text == null ? '' : record.text));
+    var text = String(record.text == null ? '' : record.text)
+      .replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
+    body.appendChild(parseLinks(text));
   }
 
   /**
@@ -522,6 +524,8 @@
     if (!text) {
       return;
     }
+    // Collapse runs of blank lines to one, matching the server.
+    text = text.replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
     // Count and slice by code points, matching the server's UTF-8 length check;
     // string.length would count surrogate pairs as two and reject emoji early.
     var codePoints = Array.from(text);

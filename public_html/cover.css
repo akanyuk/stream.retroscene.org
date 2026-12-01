@@ -134,16 +134,27 @@ main.inner.cover {
 }
 
 .live-video {
-  position: relative;
+  display: flex;
+  flex-direction: column;
   flex: 2 1 0;
   min-width: 0;
 }
 
+.video-bar {
+  display: flex;
+  justify-content: flex-end;
+  padding-bottom: .35rem;
+}
+
+.video-frame {
+  position: relative;
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
 .stream-status {
-  position: absolute;
-  top: .5rem;
-  right: .5rem;
-  z-index: 2;
+  margin-left: auto;
   padding: .15rem .5rem;
   font-size: .8rem;
   font-weight: 700;
@@ -151,7 +162,7 @@ main.inner.cover {
   color: #fff;
   text-shadow: none;
   white-space: nowrap;
-  border-radius: .25rem;
+  border-radius: 2px;
   pointer-events: none;
 }
 
@@ -160,16 +171,18 @@ main.inner.cover {
 }
 
 .stream-status.is-rec {
-  background-color: #0a58ca;
+  color: #1f1f1f;
+  background-color: #d8d8d8;
 }
 
 .live-layout-no-chat .live-video {
   flex: 1 1 100%;
 }
 
-.live-video video-js,
-.live-video .video-js {
+.video-frame video-js,
+.video-frame .video-js {
   width: 100%;
+  height: 100%;
 }
 
 @media (min-width: 992px) {
@@ -178,10 +191,6 @@ main.inner.cover {
     align-self: stretch;
   }
 
-  .live-video video-js,
-  .live-video .video-js {
-    height: 100%;
-  }
 
   .live-video .vjs-tech {
     object-fit: contain;
@@ -291,6 +300,12 @@ main.inner.cover {
   word-wrap: break-word;
 }
 
+.chat-message-body a,
+.chat-message-body a:hover,
+.chat-message-body a:focus {
+  color: inherit;
+}
+
 .chat-message.tombstone .chat-message-body {
   color: rgba(255, 255, 255, .4);
   font-size: .85em;
@@ -378,7 +393,7 @@ main.inner.cover {
     width: 100%;
   }
 
-  .live-video {
+  .video-frame {
     aspect-ratio: 16 / 9;
   }
 
