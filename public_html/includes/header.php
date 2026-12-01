@@ -47,7 +47,7 @@ if ($eventsUrl !== '') {
                 <header class="masthead">
                         <div class="inner">
                                 <h3 class="masthead-brand">
-                                        <?php echo $const['header']?><?php if ($eventsUrl !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($eventsUrl, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($eventsIcon, ENT_QUOTES, 'UTF-8')?>" alt="" width="24" height="24" loading="lazy"></a><?php endif;?>
+                                        <?php if ($eventsUrl !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($eventsUrl, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($eventsIcon, ENT_QUOTES, 'UTF-8')?>" alt="" width="24" height="24" loading="lazy"></a><?php endif;?><?php echo $const['header']?>
                                 </h3>
                                 <nav class="nav nav-masthead">
                                         <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/"><?php echo $viewingRecording ? 'Live' : 'Live (0)'; ?></a>
