@@ -24,9 +24,10 @@ public_html/                 nginx document root
   assets/vendor/             local Bootstrap, video.js
   const.php                  branding defaults and HLS URL
   stats.php                  viewer counter (hls-view-counter or fallback)
-  cover.css                  site styles
+  assets/css/cover.css       site styles
+  assets/js/chat.js          chat client
+  assets/js/live.js          player/recording switching
   favicon.ico
-  stat.xsl                   nginx-rtmp statistics stylesheet
 site-config.php              admin password + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
@@ -106,7 +107,6 @@ make record-cut
 | `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
-| `/stat.xsl` | nginx-rtmp statistics stylesheet |
 
 ## Notes
 

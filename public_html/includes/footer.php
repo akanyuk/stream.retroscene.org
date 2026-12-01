@@ -47,7 +47,7 @@ function updateNumViewers() {
 }
 </script>
 <?php if ($activePage === 'live'): ?>
-<script src="/live.js"></script>
+<script src="/assets/js/live.js"></script>
 <?php endif; ?>
 
 </body>
