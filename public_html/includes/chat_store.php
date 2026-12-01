@@ -10,6 +10,11 @@
  *
  * Readers never lock: writers always replace whole files through a temporary
  * file and rename(), so a reader sees either the old or the new version.
+ *
+ * Mutators fail closed. Losing the lock, encountering an unreadable or
+ * unparsable file, or failing an atomic write aborts the operation and is
+ * reported as false; nothing is silently skipped and no write happens
+ * unlocked.
  */
 
 const CHAT_RETENTION_SECONDS = 86400;
@@ -30,155 +35,231 @@ function chatStoreDir(): string {
  * Reads the message log, dropping expired records and capping the result.
  *
  * Returns ['epoch' => string, 'messages' => [...]], ordered by id ascending.
- * A missing store yields an empty epoch and no messages.
+ * A missing store is an empty store with a fresh epoch. Returns false when
+ * state.json or messages.jsonl exists but cannot be read or parsed as a whole.
  */
-function chatStoreRead(string $dir, int $now): array {
+function chatStoreRead(string $dir, int $now): array|false {
     $state = chatStoreLoadState($dir);
+    if ($state === false) {
+        return false;
+    }
     $messages = chatStoreLoadMessages($dir);
+    if ($messages === false) {
+        return false;
+    }
     $messages = chatStoreApplyRetention($messages, $now);
     chatStoreSortMessages($messages);
     if (count($messages) > CHAT_MAX_MESSAGES) {
         $messages = array_slice($messages, -CHAT_MAX_MESSAGES);
     }
     return [
-        'epoch' => $state === null ? '' : $state['epoch'],
+        'epoch' => $state === null ? chatStoreNewEpoch() : $state['epoch'],
         'messages' => $messages,
     ];
 }
 
 /**
  * Appends one record and returns it with the assigned id.
+ *
+ * Returns false when the lock, a read, the id reservation or the log write
+ * fails. An id gap after a failed write is acceptable; an id is never reused.
  */
-function chatStoreAppend(string $dir, array $record, int $now): array {
-    chatStoreEnsureDir($dir);
+function chatStoreAppend(string $dir, array $record, int $now): array|false {
+    if (!chatStoreEnsureDir($dir)) {
+        return false;
+    }
     $lock = chatStoreLock($dir);
-    $messages = chatStoreLoadMessages($dir);
-    $state = chatStoreLoadState($dir);
-    if ($state === null) {
-        $nextId = 1;
-        foreach ($messages as $message) {
-            $nextId = max($nextId, $message['id'] + 1);
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $messages = chatStoreLoadMessages($dir);
+        if ($messages === false) {
+            return false;
         }
-        $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
+        $state = chatStoreLoadState($dir);
+        if ($state === false) {
+            return false;
+        }
+        if ($state === null) {
+            $nextId = 1;
+            foreach ($messages as $message) {
+                $nextId = max($nextId, $message['id'] + 1);
+            }
+            $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
+        }
+
+        $entry = [
+            'id' => (int)$state['next_id'],
+            'uid' => (int)($record['uid'] ?? 0),
+            'name' => (string)($record['name'] ?? ''),
+            'text' => (string)($record['text'] ?? ''),
+            'posted' => (int)($record['posted'] ?? $now),
+            'deleted' => !empty($record['deleted']),
+        ];
+        // Reserve the id before the message write so a crash can only skip an
+        // id, never duplicate one.
+        $state['next_id'] = $entry['id'] + 1;
+        if (!chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+            return false;
+        }
+
+        $messages[] = $entry;
+        $messages = chatStoreApplyRetention($messages, $now);
+        if (count($messages) > CHAT_MAX_MESSAGES) {
+            $messages = array_slice($messages, -CHAT_MAX_MESSAGES);
+        }
+        chatStoreSortMessages($messages);
+        if (!chatStoreWriteMessages($dir, $messages)) {
+            return false;
+        }
+
+        return $entry;
+    } finally {
+        chatStoreUnlock($lock);
     }
-
-    $entry = [
-        'id' => (int)$state['next_id'],
-        'uid' => (int)($record['uid'] ?? 0),
-        'name' => (string)($record['name'] ?? ''),
-        'text' => (string)($record['text'] ?? ''),
-        'posted' => (int)($record['posted'] ?? $now),
-        'deleted' => !empty($record['deleted']),
-    ];
-    // Reserve the id before the message write so a crash can only skip an id,
-    // never duplicate one.
-    $state['next_id'] = $entry['id'] + 1;
-    chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-
-    $messages[] = $entry;
-    $messages = chatStoreApplyRetention($messages, $now);
-    if (count($messages) > CHAT_MAX_MESSAGES) {
-        $messages = array_slice($messages, -CHAT_MAX_MESSAGES);
-    }
-    chatStoreSortMessages($messages);
-    chatStoreWriteMessages($dir, $messages);
-
-    chatStoreUnlock($lock);
-    return $entry;
 }
 
 /**
  * Marks one message as deleted (tombstone) and blanks its text.
  *
- * Returns false when the id is not present.
+ * Returns false when the id is not present, the lock cannot be taken, a read
+ * fails or the write fails.
  */
 function chatStoreDelete(string $dir, int $id): bool {
     if (!is_dir($dir)) {
         return false;
     }
     $lock = chatStoreLock($dir);
-    $messages = chatStoreLoadMessages($dir);
-    $found = false;
-    foreach ($messages as $index => $message) {
-        if ($message['id'] === $id) {
-            $messages[$index]['deleted'] = true;
-            $messages[$index]['text'] = '';
-            $found = true;
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $messages = chatStoreLoadMessages($dir);
+        if ($messages === false) {
+            return false;
         }
-    }
-    if ($found) {
+        $found = false;
+        foreach ($messages as $index => $message) {
+            if ($message['id'] === $id) {
+                $messages[$index]['deleted'] = true;
+                $messages[$index]['text'] = '';
+                $found = true;
+            }
+        }
+        if (!$found) {
+            return false;
+        }
         chatStoreSortMessages($messages);
-        chatStoreWriteMessages($dir, $messages);
+        if (!chatStoreWriteMessages($dir, $messages)) {
+            return false;
+        }
+        return true;
+    } finally {
+        chatStoreUnlock($lock);
     }
-    chatStoreUnlock($lock);
-    return $found;
 }
 
 /**
  * Deletes every message and starts a new epoch; the id sequence continues.
+ *
+ * Returns false on any lock, read or write failure.
  */
 function chatStoreClear(string $dir): bool {
-    chatStoreEnsureDir($dir);
-    $lock = chatStoreLock($dir);
-    $messages = chatStoreLoadMessages($dir);
-    $state = chatStoreLoadState($dir);
-    if ($state === null) {
-        $nextId = 1;
-        foreach ($messages as $message) {
-            $nextId = max($nextId, $message['id'] + 1);
-        }
-        $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
+    if (!chatStoreEnsureDir($dir)) {
+        return false;
     }
-    $state['epoch'] = chatStoreNewEpoch();
-    chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-    chatStoreWriteAtomic($dir . '/messages.jsonl', '');
-    chatStoreUnlock($lock);
-    return true;
+    $lock = chatStoreLock($dir);
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $messages = chatStoreLoadMessages($dir);
+        if ($messages === false) {
+            return false;
+        }
+        $state = chatStoreLoadState($dir);
+        if ($state === false) {
+            return false;
+        }
+        if ($state === null) {
+            $nextId = 1;
+            foreach ($messages as $message) {
+                $nextId = max($nextId, $message['id'] + 1);
+            }
+            $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
+        }
+        $state['epoch'] = chatStoreNewEpoch();
+        if (!chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+            return false;
+        }
+        if (!chatStoreWriteAtomic($dir . '/messages.jsonl', '')) {
+            return false;
+        }
+        return true;
+    } finally {
+        chatStoreUnlock($lock);
+    }
 }
 
 /**
  * Returns true when $uid may post at $now, recording the accepted attempt.
  *
  * At most one post per CHAT_RATE_INTERVAL seconds and at most CHAT_RATE_MAX
- * posts per CHAT_RATE_WINDOW seconds.
+ * posts per CHAT_RATE_WINDOW seconds. Returns false when the lock cannot be
+ * taken, rate.json cannot be read/parsed or the write fails, so the caller
+ * rejects the post.
  */
 function chatStoreRateAllowed(string $dir, int $uid, int $now): bool {
-    chatStoreEnsureDir($dir);
+    if (!chatStoreEnsureDir($dir)) {
+        return false;
+    }
     $lock = chatStoreLock($dir);
-    $rate = chatStoreLoadJson($dir . '/rate.json');
-    $kept = [];
-    foreach ($rate as $key => $timestamps) {
-        if (!is_array($timestamps)) {
-            continue;
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $rate = chatStoreLoadJsonFile($dir . '/rate.json');
+        if ($rate === false) {
+            return false;
         }
-        $pruned = [];
-        foreach ($timestamps as $timestamp) {
-            if (is_numeric($timestamp) && (int)$timestamp > $now - CHAT_RATE_WINDOW) {
-                $pruned[] = (int)$timestamp;
+        $kept = [];
+        foreach ($rate as $key => $timestamps) {
+            if (!is_array($timestamps)) {
+                continue;
+            }
+            $pruned = [];
+            foreach ($timestamps as $timestamp) {
+                if (is_numeric($timestamp) && (int)$timestamp > $now - CHAT_RATE_WINDOW) {
+                    $pruned[] = (int)$timestamp;
+                }
+            }
+            if ($pruned !== []) {
+                $kept[(string)$key] = $pruned;
             }
         }
-        if ($pruned !== []) {
-            $kept[(string)$key] = $pruned;
-        }
-    }
 
-    $mine = $kept[(string)$uid] ?? [];
-    $allowed = count($mine) < CHAT_RATE_MAX;
-    if ($allowed) {
-        foreach ($mine as $timestamp) {
-            if ($timestamp > $now - CHAT_RATE_INTERVAL) {
-                $allowed = false;
-                break;
+        $mine = $kept[(string)$uid] ?? [];
+        $allowed = count($mine) < CHAT_RATE_MAX;
+        if ($allowed) {
+            foreach ($mine as $timestamp) {
+                if ($timestamp > $now - CHAT_RATE_INTERVAL) {
+                    $allowed = false;
+                    break;
+                }
             }
         }
+        if ($allowed) {
+            $mine[] = $now;
+            $kept[(string)$uid] = $mine;
+        }
+        if (!chatStoreWriteAtomic($dir . '/rate.json', json_encode($kept, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+            return false;
+        }
+        return $allowed;
+    } finally {
+        chatStoreUnlock($lock);
     }
-    if ($allowed) {
-        $mine[] = $now;
-        $kept[(string)$uid] = $mine;
-    }
-    chatStoreWriteAtomic($dir . '/rate.json', json_encode($kept, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE));
-    chatStoreUnlock($lock);
-    return $allowed;
 }
 
 /**
@@ -192,7 +273,7 @@ function chatStoreEnsureDir(string $dir): bool {
 }
 
 /**
- * Takes the exclusive writer lock; returns the handle (or null on failure).
+ * Takes the exclusive writer lock; returns the handle, or null on failure.
  */
 function chatStoreLock(string $dir) {
     $handle = @fopen($dir . '/chat.lock', 'c');
@@ -217,44 +298,68 @@ function chatStoreUnlock($handle): void {
 }
 
 /**
- * Reads state.json, returning null when it is missing or invalid.
+ * Reads state.json.
+ *
+ * Returns null when the file is missing (a fresh store), false when it exists
+ * but cannot be read or parsed, otherwise ['next_id' => int, 'epoch' => string].
  */
-function chatStoreLoadState(string $dir): ?array {
-    $state = chatStoreLoadJson($dir . '/state.json');
-    if (!is_array($state) || !isset($state['next_id'], $state['epoch'])) {
+function chatStoreLoadState(string $dir): array|false|null {
+    $path = $dir . '/state.json';
+    if (!file_exists($path)) {
         return null;
     }
+    $state = chatStoreLoadJsonFile($path);
+    if ($state === false) {
+        return false;
+    }
+    if (!isset($state['next_id'], $state['epoch'])) {
+        return false;
+    }
     if (!is_numeric($state['next_id']) || !is_string($state['epoch']) || $state['epoch'] === '') {
-        return null;
+        return false;
     }
     return ['next_id' => (int)$state['next_id'], 'epoch' => $state['epoch']];
 }
 
 /**
- * Decodes a JSON file to an array, or returns [] when absent/invalid.
+ * Decodes a JSON file to an array.
+ *
+ * Returns [] when the file is missing, false when it exists but cannot be read
+ * or is not a JSON object/array.
  */
-function chatStoreLoadJson(string $path): array {
-    if (!is_file($path)) {
+function chatStoreLoadJsonFile(string $path): array|false {
+    if (!file_exists($path)) {
         return [];
+    }
+    if (!is_file($path)) {
+        return false;
     }
     $raw = @file_get_contents($path);
-    if ($raw === false || $raw === '') {
-        return [];
+    if ($raw === false) {
+        return false;
     }
     $data = json_decode($raw, true);
-    return is_array($data) ? $data : [];
+    return is_array($data) ? $data : false;
 }
 
 /**
  * Reads messages.jsonl, skipping blank and malformed lines, sorted by id.
+ *
+ * Returns false when the file exists but cannot be read as a whole.
  */
-function chatStoreLoadMessages(string $dir): array {
+function chatStoreLoadMessages(string $dir): array|false {
     $path = $dir . '/messages.jsonl';
-    if (!is_file($path)) {
+    if (!file_exists($path)) {
         return [];
     }
+    if (!is_file($path)) {
+        return false;
+    }
     $raw = @file_get_contents($path);
-    if ($raw === false || $raw === '') {
+    if ($raw === false) {
+        return false;
+    }
+    if ($raw === '') {
         return [];
     }
     $messages = [];
@@ -313,30 +418,30 @@ function chatStoreSortMessages(array &$messages): void {
 }
 
 /**
- * Serializes the message list to the JSONL format.
+ * Serializes the message list to the JSONL format; false when the write fails.
  */
-function chatStoreWriteMessages(string $dir, array $messages): void {
+function chatStoreWriteMessages(string $dir, array $messages): bool {
     $lines = [];
     foreach ($messages as $message) {
         $lines[] = json_encode($message, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
     }
     $content = $lines === [] ? '' : implode("\n", $lines) . "\n";
-    chatStoreWriteAtomic($dir . '/messages.jsonl', $content);
+    return chatStoreWriteAtomic($dir . '/messages.jsonl', $content);
 }
 
 /**
- * Writes $content through a temporary file and rename().
+ * Writes $content through a temporary file and rename(); false on failure.
  */
 function chatStoreWriteAtomic(string $path, string $content): bool {
-    $tmp = tempnam(dirname($path), 'tmp');
+    $tmp = @tempnam(dirname($path), 'tmp');
     if ($tmp === false) {
         return false;
     }
-    if (file_put_contents($tmp, $content) === false) {
+    if (@file_put_contents($tmp, $content) === false) {
         @unlink($tmp);
         return false;
     }
-    if (!rename($tmp, $path)) {
+    if (!@rename($tmp, $path)) {
         @unlink($tmp);
         return false;
     }
