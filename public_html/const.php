@@ -4,20 +4,30 @@ $const = array(
         'header' => 'DiHalt 2025 Winter',
         'footerText' => 'retroscene team 2014-2026',
         'hlsUrl' => '/hls/main.m3u8',
+        'chatEventsUrl' => 'https://events.retroscene.org',
+        'chatEnabled' => false,
 );
 
 // Editable branding lives in the untracked site-config.php at the repo root.
 // The password and other admin keys stay private; only these fields are exposed.
+$siteConfig = array();
 $configFile = __DIR__.'/../site-config.php';
 if (is_file($configFile)) {
         $siteConfig = @include $configFile;
         if (is_array($siteConfig)) {
-                foreach (array('titlePrefix', 'header', 'footerText') as $key) {
+                foreach (array('titlePrefix', 'header', 'footerText', 'chatEventsUrl') as $key) {
                         if (isset($siteConfig[$key]) && is_string($siteConfig[$key])) {
                                 $const[$key] = $siteConfig[$key];
                         }
                 }
+                if (isset($siteConfig['chatEnabled'])) {
+                        $const['chatEnabled'] = (bool) $siteConfig['chatEnabled'];
+                }
         }
 }
+
+// The chat is on only when both the admin toggle and the SSO secret are set.
+// The secret itself stays in site-config.php and is never copied into $const.
+$const['chatEnabled'] = !empty($const['chatEnabled']) && !empty($siteConfig['chatSsoSecret']);
 
 return $const;

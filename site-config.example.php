@@ -6,4 +6,6 @@ return array(
         'titlePrefix' => 'DiHalt 2025 Winter',
         'header' => 'DiHalt 2025 Winter',
         'footerText' => 'retroscene team 2014-2026',
+        'chatEnabled' => false,
+        'chatSsoSecret' => '',
 );
