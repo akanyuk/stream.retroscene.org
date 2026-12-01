@@ -68,7 +68,7 @@ include __DIR__.'/includes/header.php';
                                 </div>
 <?php endif; ?>
                         </div>
-                        <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Recording: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
+                        <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
 
 <div class="offcanvas offcanvas-end recordings-panel" tabindex="-1" id="recordingsPanel" aria-labelledby="recordingsPanelLabel">
         <div class="offcanvas-header">

@@ -54,7 +54,7 @@
     var label = document.getElementById('rec-label');
     if (label) {
       label.hidden = !recording;
-      label.textContent = recording && link ? 'Recording: ' + link.getAttribute('data-title') : '';
+      label.textContent = recording && link ? 'Playing: ' + link.getAttribute('data-title') : '';
     }
     if (navLive) {
       navLive.textContent = recording ? 'Live' : 'Live (0)';
