@@ -216,6 +216,8 @@ function adminFormatSize($bytes) {
         return sprintf('%.1f %s', $value, $units[$unit]);
 }
 
+require __DIR__.'/includes/chat_store.php';
+
 $config = adminLoadConfig();
 if (
         $config === null ||
@@ -339,6 +341,40 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'chat_toggle') {
+                $updated = $config;
+                $updated['chatEnabled'] = empty($config['chatEnabled']);
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', !empty($updated['chatEnabled']) ? 'Chat enabled.' : 'Chat disabled.');
+                adminRedirect();
+        }
+
+        if ($action === 'chat_delete') {
+                $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
+                if ($id <= 0) {
+                        adminFlash('danger', 'Message not found.');
+                        adminRedirect();
+                }
+                if (chatStoreDelete(chatStoreDir(), $id)) {
+                        adminFlash('success', 'Message deleted.');
+                } else {
+                        adminFlash('danger', 'Could not delete the message.');
+                }
+                adminRedirect();
+        }
+
+        if ($action === 'chat_clear') {
+                if (chatStoreClear(chatStoreDir())) {
+                        adminFlash('success', 'Chat cleared.');
+                } else {
+                        adminFlash('danger', 'Could not clear the chat.');
+                }
+                adminRedirect();
+        }
+
         adminFlash('danger', 'Unknown action.');
         adminRedirect();
 }
@@ -369,6 +405,15 @@ $totalSize = 0;
 foreach ($files as $f) {
         $totalSize += $f['size'];
 }
+
+$chat = chatStoreRead(chatStoreDir(), time());
+$chatMessages = array();
+if (is_array($chat)) {
+        $chatMessages = array_reverse(array_slice($chat['messages'], -200));
+}
+$chatBroken = $chat === false;
+$chatConfigured = !empty($config['chatSsoSecret']);
+$chatEnabled = !empty($config['chatEnabled']);
 
 adminPageStart('Stream admin');
 ?>
@@ -436,6 +481,69 @@ adminPageStart('Stream admin');
                                                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                                                 <input type="hidden" name="file" value="<?php echo adminEsc($f['name'])?>">
                                                 <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                                        </form>
+                                </td>
+                        </tr>
+<?php endforeach;?>
+                </tbody>
+        </table>
+<?php endif; ?>
+</section>
+<section class="mt-5">
+        <h2 class="h5 mb-3">Chat</h2>
+<?php if (!$chatConfigured): ?>
+        <div class="alert alert-warning" role="alert">
+                Set <code>chatSsoSecret</code> in <code>site-config.php</code>. The chat stays off on the live page until it is set.
+        </div>
+<?php endif; ?>
+        <div class="admin-card mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
+                <form method="post" action="/admin" class="m-0">
+                        <input type="hidden" name="action" value="chat_toggle">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
+                </form>
+        </div>
+<?php if ($chatBroken): ?>
+        <p class="text-danger">Could not read the chat log. Check the permissions of <code>var/chat</code>.</p>
+<?php elseif (empty($chatMessages)): ?>
+        <p>No chat messages.</p>
+<?php else: ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                <p class="text-white-50 mb-0">Latest <?php echo count($chatMessages)?> message(s), newest first.</p>
+                <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete all chat messages?')">
+                        <input type="hidden" name="action" value="chat_clear">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm btn-danger" type="submit">Clear chat</button>
+                </form>
+        </div>
+        <table class="table table-dark table-sm align-middle">
+                <thead>
+                        <tr>
+                                <th scope="col">Time</th>
+                                <th scope="col">Author</th>
+                                <th scope="col">Message</th>
+                                <th scope="col" class="text-end"></th>
+                        </tr>
+                </thead>
+                <tbody>
+<?php foreach ($chatMessages as $m): ?>
+                        <tr>
+                                <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $m['posted']))?></td>
+                                <td><?php echo adminEsc($m['name'] !== '' ? $m['name'] : 'anonymous')?></td>
+                                <td>
+<?php if (!empty($m['deleted'])): ?>
+                                        <span class="fst-italic text-white-50">Message deleted by moderator</span>
+<?php else: ?>
+                                        <?php echo nl2br(adminEsc($m['text']))?>
+<?php endif; ?>
+                                </td>
+                                <td class="text-end">
+                                        <form method="post" action="/admin" class="m-0">
+                                                <input type="hidden" name="action" value="chat_delete">
+                                                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                                                <input type="hidden" name="id" value="<?php echo (int) $m['id']?>">
+                                                <button class="btn btn-sm btn-danger" type="submit"<?php echo !empty($m['deleted']) ? ' disabled' : ''?>>Delete</button>
                                         </form>
                                 </td>
                         </tr>
