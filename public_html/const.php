@@ -2,7 +2,6 @@
 $const = array(
         'titlePrefix' => 'DiHalt 2025 Winter',
         'header' => 'DiHalt 2025 Winter',
-        'footerText' => 'retroscene team 2014-2026',
         'icon' => '',
         'iconLink' => '',
         'hlsUrl' => '/hls/main.m3u8',
@@ -17,7 +16,7 @@ $configFile = __DIR__.'/../site-config.php';
 if (is_file($configFile)) {
         $siteConfig = @include $configFile;
         if (is_array($siteConfig)) {
-                foreach (array('titlePrefix', 'header', 'footerText', 'icon', 'iconLink', 'chatEventsUrl') as $key) {
+                foreach (array('titlePrefix', 'header', 'icon', 'iconLink', 'chatEventsUrl') as $key) {
                         if (isset($siteConfig[$key]) && is_string($siteConfig[$key])) {
                                 $const[$key] = $siteConfig[$key];
                         }

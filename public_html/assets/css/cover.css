@@ -153,7 +153,7 @@ main.inner.cover {
 .live-video {
   display: flex;
   flex-direction: column;
-  flex: 2 1 0;
+  flex: 4 1 0;
   min-width: 0;
 }
 
@@ -164,11 +164,46 @@ main.inner.cover {
   min-height: 0;
 }
 
-.rec-label {
-  padding-top: .35rem;
-  font-size: 1rem;
+.offline-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  padding: 1rem;
+  text-align: center;
+  background-color: rgba(0, 0, 0, .72);
+}
+
+.offline-panel[hidden] {
+  display: none;
+}
+
+.offline-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.offline-note {
+  font-size: .9rem;
   color: rgba(255, 255, 255, .65);
+}
+
+.rec-label {
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 2;
+  padding: .15rem .5rem;
+  font-size: 1rem;
+  color: #fff;
   text-align: left;
+  background-color: #198754;
+  border-radius: 2px;
+  pointer-events: none;
 }
 
 .live-layout-no-chat .live-video {
@@ -200,15 +235,6 @@ main.inner.cover {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-}
-
-/*
- * Footer
- */
-.mastfoot {
-  padding: 1rem 1.5rem;
-  font-size: small;
-  color: rgba(255, 255, 255, .3);
 }
 
 /*
@@ -303,6 +329,42 @@ main.inner.cover {
 .chat-message-body a:hover,
 .chat-message-body a:focus {
   color: inherit;
+}
+
+.chat-quote {
+  margin: .3rem 0 .45rem;
+  padding: .35rem .5rem;
+  color: #d8d8d8;
+  background-color: #3c3c3c;
+  border-left: 3px solid #777;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.chat-quote:hover,
+.chat-quote:focus {
+  background-color: #454545;
+}
+
+.chat-quote-author {
+  margin-bottom: .15rem;
+  font-size: .75rem;
+  font-weight: 700;
+  color: #bdbdbd;
+}
+
+.chat-quote-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-message-highlight {
+  animation: chat-highlight 2s ease;
+}
+
+@keyframes chat-highlight {
+  from { background-color: rgba(255, 255, 255, .18); }
+  to { background-color: transparent; }
 }
 
 .chat-message.tombstone .chat-message-body {

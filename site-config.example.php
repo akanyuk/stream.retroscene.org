@@ -6,7 +6,6 @@ return array(
         'titlePrefix' => 'DiHalt 2025 Winter',
         // May contain HTML; it is rendered as-is in the public header.
         'header' => 'DiHalt 2025 Winter',
-        'footerText' => 'retroscene team 2014-2026',
         // Optional icon image (http(s) URL or root-relative path) and its link.
         'icon' => '',
         'iconLink' => '',

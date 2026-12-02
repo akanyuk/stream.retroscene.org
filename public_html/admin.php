@@ -33,6 +33,13 @@ function adminPageStart($title) {
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
                 .admin-card .form-control { max-width: 34em; }
                 .admin-body .form-text { color: rgba(255, 255, 255, .7); }
+                .admin-tabs { display: flex; gap: .25rem; margin-bottom: 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, .15); }
+                .admin-tab { padding: .5rem .9rem; font-weight: 700; color: rgba(255, 255, 255, .6); background: transparent; border: 0; border-bottom: 2px solid transparent; }
+                .admin-tab:hover, .admin-tab:focus { color: #fff; }
+                .admin-tab.active { color: #fff; border-bottom-color: #fff; }
+                .recording-download { color: rgba(255, 255, 255, .7); text-decoration: underline; }
+                .recording-download:hover, .recording-download:focus { color: #fff; }
+                #admin-panel-chat tbody .btn-danger { width: 5.5rem; }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
 </head>
@@ -45,6 +52,67 @@ function adminPageEnd() {
         ?>
 </div>
 <script>
+(function () {
+        var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-admin-tab]'));
+        var panels = Array.prototype.slice.call(document.querySelectorAll('[data-admin-panel]'));
+        if (!tabs.length || !panels.length) {
+                return;
+        }
+        var tabKey = 'streamAdminTab';
+        var current = '';
+
+        function activate(name, updateHash) {
+                var tab = null;
+                var panel = null;
+                tabs.forEach(function (item) {
+                        if (item.getAttribute('data-admin-tab') === name) {
+                                tab = item;
+                        }
+                        item.classList.toggle('active', item.getAttribute('data-admin-tab') === name);
+                        item.setAttribute('aria-selected', item === tab ? 'true' : 'false');
+                });
+                panels.forEach(function (item) {
+                        if (item.getAttribute('data-admin-panel') === name) {
+                                panel = item;
+                        }
+                        item.hidden = item.getAttribute('data-admin-panel') !== name;
+                });
+                if (!tab || !panel) {
+                        return false;
+                }
+                current = name;
+                try {
+                        sessionStorage.setItem(tabKey, name);
+                } catch (error) {}
+                if (updateHash) {
+                        window.history.replaceState(null, '', '#' + name);
+                }
+                return true;
+        }
+
+        tabs.forEach(function (tab) {
+                tab.addEventListener('click', function () {
+                        if (activate(tab.getAttribute('data-admin-tab'), true)) {
+                                try {
+                                        window.scrollTo({ top: 0, left: 0, behavior: 'instant' });
+                                } catch (error) {
+                                        window.scrollTo(0, 0);
+                                }
+                        }
+                });
+        });
+
+        var initial = window.location.hash.replace(/^#/, '');
+        if (!initial) {
+                try {
+                        initial = sessionStorage.getItem(tabKey) || '';
+                } catch (error) {}
+        }
+        if (!activate(initial, false)) {
+                activate('branding', false);
+        }
+})();
+
 (function () {
         var key = 'streamAdminScrollY';
         document.addEventListener('submit', function (event) {
@@ -319,11 +387,10 @@ if ($requestMethod === 'POST') {
         if ($action === 'save') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
                 $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
-                $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
                 $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
                 $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
-                if ($titlePrefix === null || $header === null || $footerText === null || $icon === null || $iconLink === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, icon/icon link: 300).');
+                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300).');
                         adminRedirect();
                 }
                 if ($icon !== '') {
@@ -354,10 +421,9 @@ if ($requestMethod === 'POST') {
                 $updated = $config;
                 $updated['titlePrefix'] = $titlePrefix;
                 $updated['header'] = $header;
-                $updated['footerText'] = $footerText;
                 $updated['icon'] = $icon;
                 $updated['iconLink'] = $iconLink;
-                unset($updated['eventsUrl']);
+                unset($updated['eventsUrl'], $updated['footerText']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
                         adminRedirect();
@@ -428,6 +494,36 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'chat_purge') {
+                $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
+                if ($id <= 0) {
+                        adminFlash('danger', 'Message not found.');
+                        adminRedirect();
+                }
+                $chatNow = chatStoreRead(chatStoreDir(), time());
+                if ($chatNow === false) {
+                        adminFlash('danger', 'Could not read the chat log.');
+                        adminRedirect();
+                }
+                $target = null;
+                foreach ($chatNow['messages'] as $message) {
+                        if ((int) $message['id'] === $id) {
+                                $target = $message;
+                                break;
+                        }
+                }
+                if ($target === null || empty($target['deleted'])) {
+                        adminFlash('danger', 'Only deleted messages can be removed permanently.');
+                        adminRedirect();
+                }
+                if (chatStorePurge(chatStoreDir(), $id)) {
+                        adminFlash('success', 'Message removed permanently.');
+                } else {
+                        adminFlash('danger', 'Could not remove the message.');
+                }
+                adminRedirect();
+        }
+
         if ($action === 'chat_clear') {
                 if (chatStoreClear(chatStoreDir())) {
                         adminFlash('success', 'Chat cleared.');
@@ -488,7 +584,12 @@ adminPageStart('Stream admin');
         </form>
 </div>
 <?php adminRenderFlash($flash); ?>
-<section class="mb-5">
+<div class="admin-tabs" role="tablist" aria-label="Admin sections">
+        <button type="button" class="admin-tab active" id="admin-tab-branding" data-admin-tab="branding" role="tab" aria-controls="admin-panel-branding" aria-selected="true">Branding</button>
+        <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
+        <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
+</div>
+<section id="admin-panel-branding" class="admin-panel" data-admin-panel="branding" role="tabpanel" aria-labelledby="admin-tab-branding">
         <h2 class="h5 mb-3">Branding</h2>
         <form method="post" action="/admin" class="admin-card">
                 <input type="hidden" name="action" value="save">
@@ -511,14 +612,10 @@ adminPageStart('Stream admin');
                         <input class="form-control" type="url" id="iconLink" name="iconLink" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>">
                         <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
                 </div>
-                <div class="mb-3">
-                        <label class="form-label" for="footerText">Footer text</label>
-                        <input class="form-control" type="text" id="footerText" name="footerText" maxlength="200" value="<?php echo adminEsc($config['footerText'])?>">
-                </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
 </section>
-<section>
+<section id="admin-panel-recordings" class="admin-panel" data-admin-panel="recordings" role="tabpanel" aria-labelledby="admin-tab-recordings" hidden>
         <h2 class="h5 mb-3">Recordings</h2>
 <?php if (empty($files)): ?>
         <p>No recordings.</p>
@@ -544,7 +641,7 @@ adminPageStart('Stream admin');
                         <tr>
                                 <td>
                                         <?php echo adminEsc(formatName($f['name']))?>
-                                        <div class="small text-white-50"><?php echo adminEsc($f['name'])?></div>
+                                        <div class="small"><a class="recording-download" href="/rec/<?php echo htmlspecialchars(rawurlencode($f['name']), ENT_QUOTES, 'UTF-8')?>" download="<?php echo adminEsc($f['name'])?>" title="Download <?php echo adminEsc($f['name'])?>"><?php echo adminEsc($f['name'])?></a></div>
                                 </td>
                                 <td class="text-end"><?php echo adminEsc(adminFormatSize($f['size']))?></td>
                                 <td class="text-end">
@@ -561,7 +658,7 @@ adminPageStart('Stream admin');
         </table>
 <?php endif; ?>
 </section>
-<section class="mt-5">
+<section id="admin-panel-chat" class="admin-panel" data-admin-panel="chat" role="tabpanel" aria-labelledby="admin-tab-chat" hidden>
         <h2 class="h5 mb-3">Chat</h2>
 <?php if (!$chatConfigured): ?>
         <div class="alert alert-warning" role="alert">
@@ -612,10 +709,10 @@ adminPageStart('Stream admin');
                                 </td>
                                 <td class="text-end">
                                         <form method="post" action="/admin" class="m-0" data-keep-scroll>
-                                                <input type="hidden" name="action" value="chat_delete">
+                                                <input type="hidden" name="action" value="<?php echo !empty($m['deleted']) ? 'chat_purge' : 'chat_delete'; ?>">
                                                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                                                 <input type="hidden" name="id" value="<?php echo (int) $m['id']?>">
-                                                <button class="btn btn-sm btn-danger" type="submit"<?php echo !empty($m['deleted']) ? ' disabled' : ''?>>Delete</button>
+                                                <button class="btn btn-sm btn-danger" type="submit"><?php echo !empty($m['deleted']) ? 'Remove' : 'Delete'; ?></button>
                                         </form>
                                 </td>
                         </tr>
