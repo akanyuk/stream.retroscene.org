@@ -25,12 +25,14 @@ function adminPageStart($title) {
         <meta name="robots" content="noindex,nofollow">
         <title><?php echo adminEsc($title)?></title>
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
-        <link href="/cover.css" rel="stylesheet">
+        <link href="/assets/css/cover.css" rel="stylesheet">
         <style>
+                html { background-color: transparent; }
                 body.admin-body { display: block; text-align: left; box-shadow: none; background-image: none; }
                 .admin-wrap { max-width: 56em; margin: 0 auto; padding: 2rem 1rem 4rem; }
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
                 .admin-card .form-control { max-width: 34em; }
+                .admin-body .form-text { color: rgba(255, 255, 255, .7); }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
 </head>
@@ -42,6 +44,40 @@ function adminPageStart($title) {
 function adminPageEnd() {
         ?>
 </div>
+<script>
+(function () {
+        var key = 'streamAdminScrollY';
+        document.addEventListener('submit', function (event) {
+                var form = event.target;
+                if (!form || !form.hasAttribute('data-keep-scroll') || event.defaultPrevented) {
+                        return;
+                }
+                try {
+                        sessionStorage.setItem(key, String(window.scrollY));
+                } catch (error) {}
+        }, false);
+
+        var restore = null;
+        try {
+                restore = sessionStorage.getItem(key);
+                if (restore !== null) {
+                        sessionStorage.removeItem(key);
+                }
+        } catch (error) {}
+        if (restore !== null) {
+                var top = parseInt(restore, 10);
+                if (!isNaN(top)) {
+                        window.addEventListener('load', function () {
+                                try {
+                                        window.scrollTo({ top: top, left: 0, behavior: 'instant' });
+                                } catch (error) {
+                                        window.scrollTo(0, top);
+                                }
+                        });
+                }
+        }
+})();
+</script>
 </body>
 </html>
 <?php
@@ -216,6 +252,8 @@ function adminFormatSize($bytes) {
         return sprintf('%.1f %s', $value, $units[$unit]);
 }
 
+require __DIR__.'/includes/chat_store.php';
+
 $config = adminLoadConfig();
 if (
         $config === null ||
@@ -280,11 +318,34 @@ if ($requestMethod === 'POST') {
 
         if ($action === 'save') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
-                $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 100);
+                $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
                 $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
-                if ($titlePrefix === null || $header === null || $footerText === null) {
-                        adminFlash('danger', 'A field is too long (title/header: 100 characters, footer: 200).');
+                $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
+                $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
+                if ($titlePrefix === null || $header === null || $footerText === null || $icon === null || $iconLink === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, icon/icon link: 300).');
                         adminRedirect();
+                }
+                if ($icon !== '') {
+                        $iconParts = parse_url($icon);
+                        $iconIsRelative = strpos($icon, '/') === 0 && strpos($icon, '//') !== 0;
+                        $iconIsHttp = is_array($iconParts) && isset($iconParts['scheme'], $iconParts['host'])
+                                && in_array(strtolower($iconParts['scheme']), array('http', 'https'), true);
+                        if (!$iconIsRelative && !$iconIsHttp) {
+                                adminFlash('danger', 'Icon must be an http(s) URL, a root-relative path, or empty.');
+                                adminRedirect();
+                        }
+                }
+                if ($iconLink !== '') {
+                        $linkParts = parse_url($iconLink);
+                        if (
+                                !is_array($linkParts) ||
+                                !isset($linkParts['scheme'], $linkParts['host']) ||
+                                !in_array(strtolower($linkParts['scheme']), array('http', 'https'), true)
+                        ) {
+                                adminFlash('danger', 'Icon link must be a valid http(s) URL or empty.');
+                                adminRedirect();
+                        }
                 }
                 if ($titlePrefix === '' || $header === '') {
                         adminFlash('danger', 'Title prefix and header cannot be empty.');
@@ -294,6 +355,9 @@ if ($requestMethod === 'POST') {
                 $updated['titlePrefix'] = $titlePrefix;
                 $updated['header'] = $header;
                 $updated['footerText'] = $footerText;
+                $updated['icon'] = $icon;
+                $updated['iconLink'] = $iconLink;
+                unset($updated['eventsUrl']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
                         adminRedirect();
@@ -339,6 +403,40 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'chat_toggle') {
+                $updated = $config;
+                $updated['chatEnabled'] = empty($config['chatEnabled']);
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', !empty($updated['chatEnabled']) ? 'Chat enabled.' : 'Chat disabled.');
+                adminRedirect();
+        }
+
+        if ($action === 'chat_delete') {
+                $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
+                if ($id <= 0) {
+                        adminFlash('danger', 'Message not found.');
+                        adminRedirect();
+                }
+                if (chatStoreDelete(chatStoreDir(), $id)) {
+                        adminFlash('success', 'Message deleted.');
+                } else {
+                        adminFlash('danger', 'Could not delete the message.');
+                }
+                adminRedirect();
+        }
+
+        if ($action === 'chat_clear') {
+                if (chatStoreClear(chatStoreDir())) {
+                        adminFlash('success', 'Chat cleared.');
+                } else {
+                        adminFlash('danger', 'Could not clear the chat.');
+                }
+                adminRedirect();
+        }
+
         adminFlash('danger', 'Unknown action.');
         adminRedirect();
 }
@@ -370,6 +468,15 @@ foreach ($files as $f) {
         $totalSize += $f['size'];
 }
 
+$chat = chatStoreRead(chatStoreDir(), time());
+$chatMessages = array();
+if (is_array($chat)) {
+        $chatMessages = array_reverse(array_slice($chat['messages'], -200));
+}
+$chatBroken = $chat === false;
+$chatConfigured = !empty($config['chatSsoSecret']);
+$chatEnabled = !empty($config['chatEnabled']);
+
 adminPageStart('Stream admin');
 ?>
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -391,8 +498,18 @@ adminPageStart('Stream admin');
                         <input class="form-control" type="text" id="titlePrefix" name="titlePrefix" maxlength="100" required value="<?php echo adminEsc($config['titlePrefix'])?>">
                 </div>
                 <div class="mb-3">
-                        <label class="form-label" for="header">Header</label>
-                        <input class="form-control" type="text" id="header" name="header" maxlength="100" required value="<?php echo adminEsc($config['header'])?>">
+                        <label class="form-label" for="header">Header (HTML allowed)</label>
+                        <textarea class="form-control" id="header" name="header" maxlength="1000" rows="4" required><?php echo adminEsc($config['header'])?></textarea>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="icon">Icon</label>
+                        <input class="form-control" type="text" id="icon" name="icon" maxlength="300" placeholder="https://example.org/icon.png" value="<?php echo adminEsc(isset($config['icon']) ? $config['icon'] : '')?>">
+                        <div class="form-text">Image URL or root-relative path; shown 32 px high, proportionally, before the header.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="iconLink">Icon link</label>
+                        <input class="form-control" type="url" id="iconLink" name="iconLink" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>">
+                        <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
                 </div>
                 <div class="mb-3">
                         <label class="form-label" for="footerText">Footer text</label>
@@ -408,7 +525,7 @@ adminPageStart('Stream admin');
 <?php else: ?>
         <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
                 <p class="text-white-50 mb-0"><?php echo count($files)?> recording(s), <?php echo adminEsc(adminFormatSize($totalSize))?> total.</p>
-                <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete ALL recordings? This cannot be undone.')">
                         <input type="hidden" name="action" value="delete_all">
                         <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                         <button class="btn btn-sm btn-danger" type="submit">Delete all (<?php echo count($files)?>)</button>
@@ -431,11 +548,74 @@ adminPageStart('Stream admin');
                                 </td>
                                 <td class="text-end"><?php echo adminEsc(adminFormatSize($f['size']))?></td>
                                 <td class="text-end">
-                                        <form method="post" action="/admin" class="m-0" onsubmit="return confirm('Delete this recording? This cannot be undone.')">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete this recording? This cannot be undone.')">
                                                 <input type="hidden" name="action" value="delete">
                                                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                                                 <input type="hidden" name="file" value="<?php echo adminEsc($f['name'])?>">
                                                 <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                                        </form>
+                                </td>
+                        </tr>
+<?php endforeach;?>
+                </tbody>
+        </table>
+<?php endif; ?>
+</section>
+<section class="mt-5">
+        <h2 class="h5 mb-3">Chat</h2>
+<?php if (!$chatConfigured): ?>
+        <div class="alert alert-warning" role="alert">
+                Set <code>chatSsoSecret</code> in <code>site-config.php</code>. The chat stays off on the live page until it is set.
+        </div>
+<?php endif; ?>
+        <div class="admin-card mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+                <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
+                <form method="post" action="/admin" class="m-0">
+                        <input type="hidden" name="action" value="chat_toggle">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
+                </form>
+        </div>
+<?php if ($chatBroken): ?>
+        <p class="text-danger">Could not read the chat log. Check the permissions of <code>var/chat</code>.</p>
+<?php elseif (empty($chatMessages)): ?>
+        <p>No chat messages.</p>
+<?php else: ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                <p class="text-white-50 mb-0">Latest <?php echo count($chatMessages)?> message(s), newest first.</p>
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete all chat messages?')">
+                        <input type="hidden" name="action" value="chat_clear">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm btn-danger" type="submit">Clear chat</button>
+                </form>
+        </div>
+        <table class="table table-dark table-sm align-middle">
+                <thead>
+                        <tr>
+                                <th scope="col">Time</th>
+                                <th scope="col">Author</th>
+                                <th scope="col">Message</th>
+                                <th scope="col" class="text-end"></th>
+                        </tr>
+                </thead>
+                <tbody>
+<?php foreach ($chatMessages as $m): ?>
+                        <tr>
+                                <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $m['posted']))?></td>
+                                <td><?php echo adminEsc($m['name'] !== '' ? $m['name'] : 'anonymous')?></td>
+                                <td>
+<?php if (!empty($m['deleted'])): ?>
+                                        <span class="fst-italic text-white-50">Message deleted by moderator</span>
+<?php else: ?>
+                                        <?php echo nl2br(adminEsc($m['text']))?>
+<?php endif; ?>
+                                </td>
+                                <td class="text-end">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll>
+                                                <input type="hidden" name="action" value="chat_delete">
+                                                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                                                <input type="hidden" name="id" value="<?php echo (int) $m['id']?>">
+                                                <button class="btn btn-sm btn-danger" type="submit"<?php echo !empty($m['deleted']) ? ' disabled' : ''?>>Delete</button>
                                         </form>
                                 </td>
                         </tr>
