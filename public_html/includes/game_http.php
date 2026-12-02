@@ -23,7 +23,7 @@ const GAME_DAY_TZ_DEFAULT = 'Europe/Moscow';
 function gameDayKey(int $now, string $tz): string {
     try {
         $zone = new DateTimeZone($tz);
-    } catch (Exception $e) {
+    } catch (Throwable $e) {
         $zone = new DateTimeZone(GAME_DAY_TZ_DEFAULT);
     }
     return (new DateTimeImmutable('@'.$now))->setTimezone($zone)->format('Y-m-d');
@@ -55,7 +55,7 @@ function gameScoreAllowed(int $score, int $elapsed): bool {
  * names longer than $max characters are cut with a single ellipsis.
  */
 function gameCleanName(string $name, int $max = GAME_NAME_MAX): ?string {
-    if ($max < 1 || !mb_check_encoding($name, 'UTF-8')) {
+    if ($max < 1 || preg_match('//u', $name) !== 1) {
         return null;
     }
     $clean = preg_replace('/[\x00-\x1F\x7F]/', ' ', $name);
@@ -64,8 +64,22 @@ function gameCleanName(string $name, int $max = GAME_NAME_MAX): ?string {
     if ($clean === '') {
         return null;
     }
-    if (mb_strlen($clean, 'UTF-8') > $max) {
-        return mb_substr($clean, 0, $max - 1, 'UTF-8').'…';
+    if (function_exists('mb_strlen')) {
+        $length = mb_strlen($clean, 'UTF-8');
+    } else {
+        // '//u' matches every position including the end, so a non-empty
+        // string yields one match more than its character count.
+        $count = preg_match_all('//u', $clean, $matches);
+        $length = ($count === false || $clean === '') ? 0 : $count - 1;
+    }
+    if ($length > $max) {
+        if (function_exists('mb_substr')) {
+            $cut = mb_substr($clean, 0, $max - 1, 'UTF-8');
+        } else {
+            $chars = preg_split('//u', $clean, -1, PREG_SPLIT_NO_EMPTY);
+            $cut = implode('', array_slice($chars, 0, $max - 1));
+        }
+        return $cut.'…';
     }
     return $clean;
 }
