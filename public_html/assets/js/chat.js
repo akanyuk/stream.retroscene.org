@@ -1,0 +1,668 @@
+/**
+ * Live page chat client.
+ *
+ * Guests read the public history; a silent SSO probe against the events site
+ * upgrades them to the composer without a visible redirect. Message text is
+ * always inserted with textContent, and only plain http(s) URLs become links.
+ */
+(function () {
+  'use strict';
+
+  var POLL_VISIBLE = 3000;
+  var POLL_HIDDEN = 10000;
+  var NEAR_BOTTOM_PX = 48;
+  var MAX_LENGTH = 256;
+  var MESSAGE_COLORS = [
+    '#ff5c5c', '#ffb74d', '#ffe94d', '#69f0ae',
+    '#40c4ff', '#c792ff', '#ff6ec7', '#5effe3'
+  ];
+  var AUTH_TIMEOUT = 5000;
+  var STATUS_TIMEOUT = 6000;
+
+  var dom = chatDom();
+  if (!dom.panel || !dom.messages || !dom.form || !dom.text) {
+    return;
+  }
+
+  var chatEventsUrl = typeof window.chatEventsUrl === 'string' ? window.chatEventsUrl : '';
+  var chatEventsBase = typeof window.chatEventsBase === 'string' && window.chatEventsBase
+    ? window.chatEventsBase
+    : chatEventsUrl.replace(/\/+$/, '');
+  window.chatEventsBase = chatEventsBase;
+
+  var state = {
+    epoch: null,
+    afterId: 0,
+    elements: Object.create(null),
+    pendingNew: 0,
+    loadingHistory: false,
+    reload: false,
+    submitting: false,
+    authPending: null,
+    pollTimer: null,
+    statusTimer: null
+  };
+
+  /**
+   * Collects the elements of the chat panel rendered by index.php.
+   */
+  function chatDom() {
+    return {
+      panel: document.getElementById('chat-panel'),
+      messages: document.getElementById('chat-messages'),
+      newButton: document.getElementById('chat-new'),
+      status: document.getElementById('chat-status'),
+      form: document.getElementById('chat-form'),
+      text: document.getElementById('chat-text'),
+      send: document.querySelector('#chat-form button[type="submit"]'),
+      login: document.getElementById('chat-login'),
+      loginLink: document.getElementById('chat-login-link'),
+      count: document.querySelector('#chat-form .chat-count')
+    };
+  }
+
+  /**
+   * Splits text on plain http(s) URLs and returns a DocumentFragment with
+   * text nodes and safe links.
+   */
+  function parseLinks(text) {
+    var fragment = document.createDocumentFragment();
+    var pattern = /(https?:\/\/[^\s]+)/i;
+    var rest = String(text);
+
+    while (rest) {
+      var match = pattern.exec(rest);
+      if (!match) {
+        fragment.appendChild(document.createTextNode(rest));
+        break;
+      }
+      if (match.index > 0) {
+        fragment.appendChild(document.createTextNode(rest.slice(0, match.index)));
+      }
+      var url = match[0];
+      var link = document.createElement('a');
+      link.href = url;
+      link.textContent = url;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      fragment.appendChild(link);
+      rest = rest.slice(match.index + url.length);
+    }
+
+    return fragment;
+  }
+
+  function pad(value) {
+    return value < 10 ? '0' + value : String(value);
+  }
+
+  /**
+   * HH:MM for a unix timestamp in the browser locale.
+   */
+  function formatTime(posted) {
+    var seconds = Number(posted);
+    if (!isFinite(seconds) || seconds <= 0) {
+      return '';
+    }
+    var date = new Date(seconds * 1000);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    try {
+      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    } catch (error) {
+      return pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+  }
+
+  /**
+   * Stable 8-colour palette keyed by the author name, so a nickname keeps the
+   * same message colour across visits and browsers.
+   */
+  function messageColor(name) {
+    var text = String(name || 'anonymous');
+    var hash = 2166136261;
+    for (var i = 0; i < text.length; i += 1) {
+      hash ^= text.charCodeAt(i);
+      hash = Math.imul(hash, 16777619) >>> 0;
+    }
+    return MESSAGE_COLORS[hash % MESSAGE_COLORS.length];
+  }
+
+  function fillMessageBody(element, record) {
+    var body = element.querySelector('.chat-message-body');
+    if (!body) {
+      return;
+    }
+    if (record.deleted) {
+      element.classList.add('tombstone');
+      body.style.color = '';
+      body.textContent = 'Message deleted by moderator';
+      return;
+    }
+    element.classList.remove('tombstone');
+    body.style.color = messageColor(record.name);
+    body.textContent = '';
+    var text = String(record.text == null ? '' : record.text)
+      .replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
+    body.appendChild(parseLinks(text));
+  }
+
+  /**
+   * Builds the element for one store record (live message or tombstone).
+   */
+  function renderMessage(record) {
+    var element = document.createElement('div');
+    element.className = 'chat-message';
+    element.setAttribute('data-id', String(record.id));
+
+    var head = document.createElement('div');
+    head.className = 'chat-message-head';
+
+    var name = document.createElement('span');
+    name.className = 'chat-message-name';
+    name.textContent = record.name ? String(record.name) : 'anonymous';
+
+    var time = document.createElement('span');
+    time.className = 'chat-message-time';
+    time.textContent = formatTime(record.posted);
+
+    head.appendChild(name);
+    head.appendChild(document.createTextNode(' · '));
+    head.appendChild(time);
+    element.appendChild(head);
+
+    var body = document.createElement('div');
+    body.className = 'chat-message-body';
+    body.style.color = messageColor(record.name);
+    element.appendChild(body);
+    fillMessageBody(element, record);
+
+    return element;
+  }
+
+  /**
+   * Inserts a rendered message before the first message with a greater id, so
+   * the feed always reads in ascending id order even when a locally posted
+   * message is followed by a concurrent one with a smaller id.
+   */
+  function insertMessageOrdered(element, id) {
+    var existing = dom.messages.querySelectorAll('.chat-message');
+    for (var i = 0; i < existing.length; i += 1) {
+      var otherId = Number(existing[i].getAttribute('data-id'));
+      if (isFinite(otherId) && otherId > id) {
+        dom.messages.insertBefore(element, existing[i]);
+        return;
+      }
+    }
+    dom.messages.appendChild(element);
+  }
+
+  /**
+   * Appends a record once; returns true when it was newly rendered.
+   *
+   * The feed cursor is not advanced here: only applyHistory() moves it from a
+   * server response. Otherwise a message posted locally would hide a
+   * concurrent message with a smaller id, and the next poll would skip it.
+   */
+  function appendMessage(record) {
+    var id = Number(record.id);
+    if (!isFinite(id)) {
+      return false;
+    }
+    if (state.elements[id]) {
+      if (record.deleted) {
+        markDeleted(id);
+      }
+      return false;
+    }
+    var element = renderMessage(record);
+    state.elements[id] = element;
+    insertMessageOrdered(element, id);
+    return true;
+  }
+
+  /**
+   * Turns an already rendered message into a tombstone.
+   */
+  function markDeleted(id) {
+    var element = state.elements[id];
+    if (!element || element.classList.contains('tombstone')) {
+      return;
+    }
+    fillMessageBody(element, { deleted: true });
+  }
+
+  function isNearBottom() {
+    var element = dom.messages;
+    return element.scrollHeight - element.scrollTop - element.clientHeight <= NEAR_BOTTOM_PX;
+  }
+
+  function scrollToBottom() {
+    dom.messages.scrollTop = dom.messages.scrollHeight;
+  }
+
+  function hideNewPill() {
+    state.pendingNew = 0;
+    if (dom.newButton) {
+      dom.newButton.textContent = '0 new messages ↓';
+      dom.newButton.hidden = true;
+    }
+  }
+
+  function showNewPill(count) {
+    if (!dom.newButton) {
+      return;
+    }
+    state.pendingNew += count;
+    dom.newButton.textContent = state.pendingNew + ' new message'
+      + (state.pendingNew === 1 ? '' : 's') + ' ↓';
+    dom.newButton.hidden = false;
+  }
+
+  function resetFeed() {
+    state.elements = Object.create(null);
+    state.afterId = 0;
+    dom.messages.textContent = '';
+    hideNewPill();
+  }
+
+  /**
+   * Applies one history payload: epoch resets, de-duplication, tombstones and
+   * the smart autoscroll.
+   */
+  function applyHistory(payload) {
+    if (!payload || payload.enabled === false) {
+      setStatus('Chat is unavailable');
+      return;
+    }
+
+    var messages = Array.isArray(payload.messages) ? payload.messages : [];
+    var deletedIds = Array.isArray(payload.deleted) ? payload.deleted : [];
+    var epoch = payload.epoch == null ? '' : String(payload.epoch);
+
+    if (state.epoch !== null && epoch !== state.epoch) {
+      state.epoch = epoch;
+      resetFeed();
+      loadHistory();
+      return;
+    }
+    state.epoch = epoch;
+
+    var nearBottom = isNearBottom();
+    var added = 0;
+
+    messages.forEach(function (record) {
+      if (!record || record.id == null) {
+        return;
+      }
+      if (appendMessage(record)) {
+        added += 1;
+      }
+      var id = Number(record.id);
+      if (isFinite(id) && id > state.afterId) {
+        state.afterId = id;
+      }
+    });
+
+    deletedIds.forEach(function (value) {
+      var id = Number(value);
+      if (!isFinite(id)) {
+        return;
+      }
+      markDeleted(id);
+      if (id > state.afterId) {
+        state.afterId = id;
+      }
+    });
+
+    if (added > 0) {
+      if (nearBottom) {
+        scrollToBottom();
+      } else {
+        showNewPill(added);
+      }
+    }
+  }
+
+  /**
+   * Fetches new messages after state.afterId and applies them.
+   */
+  function loadHistory() {
+    if (state.loadingHistory) {
+      state.reload = true;
+      return Promise.resolve();
+    }
+    state.loadingHistory = true;
+
+    var url = '/chat.php?action=history&after_id=' + encodeURIComponent(String(state.afterId));
+
+    return fetch(url, {
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: { Accept: 'application/json' }
+    }).then(function (response) {
+      if (response.status === 503) {
+        setStatus('Chat is unavailable');
+        return null;
+      }
+      if (!response.ok) {
+        return null;
+      }
+      return response.json();
+    }).then(function (payload) {
+      if (payload) {
+        applyHistory(payload);
+      }
+    }).catch(function () {
+      // Keep the last rendered state; the next poll retries.
+    }).then(function () {
+      state.loadingHistory = false;
+      if (state.reload) {
+        state.reload = false;
+        loadHistory();
+      }
+    });
+  }
+
+  function poll() {
+    loadHistory();
+  }
+
+  function schedulePolling() {
+    clearInterval(state.pollTimer);
+    state.pollTimer = setInterval(poll, document.hidden ? POLL_HIDDEN : POLL_VISIBLE);
+  }
+
+  function showLogin() {
+    if (dom.form) {
+      dom.form.hidden = true;
+    }
+    if (dom.login) {
+      dom.login.hidden = false;
+    }
+    if (dom.loginLink) {
+      dom.loginLink.href = chatEventsBase + '/sso?return_to=' + encodeURIComponent(window.location.href);
+    }
+  }
+
+  function showComposer() {
+    if (dom.login) {
+      dom.login.hidden = true;
+    }
+    if (dom.form) {
+      dom.form.hidden = false;
+      autosize();
+    }
+  }
+
+  /**
+   * Asks the events site for an SSO session and exchanges its token for this
+   * site's HttpOnly chat cookie. Falls back to the visible login link.
+   */
+  function silentAuth() {
+    if (state.authPending) {
+      return state.authPending;
+    }
+    if (!chatEventsBase) {
+      showLogin();
+      return Promise.resolve(false);
+    }
+
+    var controller = typeof AbortController === 'function' ? new AbortController() : null;
+    var timer = controller ? setTimeout(function () { controller.abort(); }, AUTH_TIMEOUT) : null;
+    var options = {
+      credentials: 'include',
+      headers: { Accept: 'application/json' }
+    };
+    if (controller) {
+      options.signal = controller.signal;
+    }
+
+    state.authPending = fetch(chatEventsBase + '/api/sso/identity', options).then(function (response) {
+      clearTimeout(timer);
+      timer = null;
+      if (!response.ok) {
+        throw new Error('identity');
+      }
+      return response.json();
+    }).then(function (payload) {
+      if (!payload || typeof payload.token !== 'string' || !payload.token) {
+        throw new Error('token');
+      }
+      return fetch('/chat.php?action=auth', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+          'Accept': 'application/json',
+          'X-Requested-With': 'XMLHttpRequest'
+        },
+        body: JSON.stringify({ token: payload.token })
+      });
+    }).then(function (response) {
+      if (!response.ok) {
+        throw new Error('auth');
+      }
+      return response.json();
+    }).then(function (payload) {
+      state.authPending = null;
+      if (!payload || !payload.user) {
+        throw new Error('shape');
+      }
+      showComposer();
+      return true;
+    }).catch(function () {
+      clearTimeout(timer);
+      state.authPending = null;
+      showLogin();
+      return false;
+    });
+
+    return state.authPending;
+  }
+
+  /**
+   * Sends one message; retries once after a silent re-authentication on 401.
+   */
+  function postMessage(text, retried) {
+    return fetch('/chat.php?action=post', {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({ text: text })
+    }).then(function (response) {
+      if (response.status === 401) {
+        if (retried) {
+          showLogin();
+          setStatus('Please log in to chat');
+          return false;
+        }
+        return silentAuth().then(function (ok) {
+          if (!ok) {
+            setStatus('Please log in to chat');
+            return false;
+          }
+          return postMessage(text, true);
+        });
+      }
+      if (response.status === 429) {
+        setStatus('Slow down');
+        return false;
+      }
+      if (response.status === 503) {
+        setStatus('Chat is unavailable');
+        return false;
+      }
+      if (!response.ok) {
+        setStatus('Could not send message');
+        return false;
+      }
+      return response.json().then(function (payload) {
+        if (payload && payload.message) {
+          var nearBottom = isNearBottom();
+          var added = appendMessage(payload.message);
+          if (added && nearBottom) {
+            scrollToBottom();
+          } else if (added) {
+            showNewPill(1);
+          }
+        }
+        return true;
+      });
+    });
+  }
+
+  function onSubmit(event) {
+    event.preventDefault();
+    if (state.submitting) {
+      return;
+    }
+    var text = dom.text.value.trim();
+    if (!text) {
+      return;
+    }
+    // Collapse runs of blank lines to one, matching the server.
+    text = text.replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
+    // Count and slice by code points, matching the server's UTF-8 length check;
+    // string.length would count surrogate pairs as two and reject emoji early.
+    var codePoints = Array.from(text);
+    if (codePoints.length > MAX_LENGTH) {
+      text = codePoints.slice(0, MAX_LENGTH).join('');
+    }
+
+    state.submitting = true;
+    setStatus('');
+    postMessage(text, false).catch(function () {
+      setStatus('Network error');
+      return false;
+    }).then(function (sent) {
+      state.submitting = false;
+      if (sent) {
+        dom.text.value = '';
+        dom.text.style.height = '';
+        autosize();
+        updateCount();
+      }
+    });
+  }
+
+  function onTextKeydown(event) {
+    if (event.key !== 'Enter' || event.shiftKey || event.isComposing || event.keyCode === 229) {
+      return;
+    }
+    event.preventDefault();
+    if (typeof dom.form.requestSubmit === 'function') {
+      dom.form.requestSubmit();
+    } else {
+      dom.form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+    }
+  }
+
+  function maxComposerHeight() {
+    var style = window.getComputedStyle(dom.text);
+    var lineHeight = parseFloat(style.lineHeight);
+    if (!isFinite(lineHeight) || lineHeight <= 0) {
+      lineHeight = 20;
+    }
+    var padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    return Math.ceil(lineHeight * 4 + padding);
+  }
+
+  function autosize() {
+    var element = dom.text;
+    if (!element || !element.offsetHeight) {
+      return;
+    }
+
+    var style = window.getComputedStyle(element);
+    var lineHeight = parseFloat(style.lineHeight);
+    if (!isFinite(lineHeight) || lineHeight <= 0) {
+      lineHeight = 20;
+    }
+    var padding = (parseFloat(style.paddingTop) || 0) + (parseFloat(style.paddingBottom) || 0);
+    var border = (parseFloat(style.borderTopWidth) || 0) + (parseFloat(style.borderBottomWidth) || 0);
+    var oneLineHeight = Math.ceil(lineHeight + padding + border);
+
+    element.style.height = 'auto';
+    var next = element.scrollHeight;
+    var max = maxComposerHeight();
+    if (max > 0 && next > max) {
+      next = max;
+    }
+    element.style.height = next + 'px';
+
+    if (dom.send) {
+      if (element.offsetHeight <= oneLineHeight + 1) {
+        dom.send.style.height = element.offsetHeight + 'px';
+      } else {
+        dom.send.style.height = '';
+      }
+    }
+  }
+
+  function updateCount() {
+    if (!dom.count) {
+      return;
+    }
+    dom.count.textContent = Array.from(dom.text.value).length + '/' + MAX_LENGTH;
+  }
+
+  function setStatus(text) {
+    if (!dom.status) {
+      return;
+    }
+    clearTimeout(state.statusTimer);
+    state.statusTimer = null;
+    dom.status.textContent = text || '';
+    if (text) {
+      state.statusTimer = setTimeout(function () {
+        state.statusTimer = null;
+        if (dom.status.textContent === text) {
+          dom.status.textContent = '';
+        }
+      }, STATUS_TIMEOUT);
+    }
+  }
+
+  function init() {
+    updateCount();
+
+    dom.form.addEventListener('submit', onSubmit);
+    dom.text.addEventListener('keydown', onTextKeydown);
+    dom.text.addEventListener('input', function () {
+      autosize();
+      updateCount();
+    });
+
+    if (dom.newButton) {
+      dom.newButton.addEventListener('click', function () {
+        hideNewPill();
+        scrollToBottom();
+      });
+    }
+
+    dom.messages.addEventListener('scroll', function () {
+      if (isNearBottom()) {
+        hideNewPill();
+      }
+    });
+
+    document.addEventListener('visibilitychange', function () {
+      schedulePolling();
+      if (!document.hidden && dom.form.hidden && !state.authPending) {
+        silentAuth();
+      }
+    });
+
+    loadHistory();
+    schedulePolling();
+    silentAuth();
+  }
+
+  init();
+})();
