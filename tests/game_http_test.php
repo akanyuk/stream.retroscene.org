@@ -1,0 +1,42 @@
+<?php
+require_once dirname(__DIR__) . '/public_html/includes/game_http.php';
+
+$failures = 0;
+$assertions = 0;
+function assert_same(string $name, $expected, $actual): void {
+    global $failures, $assertions;
+    $assertions++;
+    if ($expected === $actual) { echo "ok - $name\n"; }
+    else { $failures++; echo "not ok - $name\n    expected: " . var_export($expected, true) . "\n    actual:   " . var_export($actual, true) . "\n"; }
+}
+
+$utc = strtotime('2026-12-02 23:30:00 UTC');
+assert_same('Moscow day rolls at midnight', '2026-12-03', gameDayKey($utc, 'Europe/Moscow'));
+assert_same('invalid timezone falls back to Moscow', '2026-12-03', gameDayKey($utc, 'Not/AZone'));
+assert_same('score 120 at 10s is allowed', true, gameScoreAllowed(120, 10));
+assert_same('score 260 at 10s is too high', false, gameScoreAllowed(260, 10));
+assert_same('negative score is rejected', false, gameScoreAllowed(-10, 10));
+assert_same('non-multiple of 10 is rejected', false, gameScoreAllowed(125, 10));
+assert_same('short run is rejected', false, gameScoreAllowed(20, 2));
+assert_same('zero score at 3s is valid on the wire', true, gameScoreAllowed(0, 3));
+assert_same('name strips controls and trims', 'Ada Lovelace', gameCleanName(" Ada\nLovelace\x07 "));
+assert_same('name truncates with ellipsis', 'Ada…', gameCleanName('Ada Lovelace', 4));
+assert_same('system author has the trophy', '🏆 ZEPPELIN RUN', gameSystemAuthor('ZEPPELIN RUN'));
+assert_same('both-board entry text', '🏆 Vasya entered the TOP 10! TODAY #3 · ALL TIME #7 — 120', gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 3, 'entered' => true, 'first' => false],
+    'alltime' => ['rank' => 7, 'entered' => true, 'first' => false],
+]));
+assert_same('first place wins over entry wording', '🏆 Vasya took #1 on TODAY! — 120', gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 1, 'entered' => true, 'first' => true],
+    'alltime' => ['rank' => 4, 'entered' => false, 'first' => false],
+]));
+assert_same('improvement inside top 10 is silent', null, gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 3, 'entered' => false, 'first' => false],
+    'alltime' => ['rank' => null, 'entered' => false, 'first' => false],
+]));
+assert_same('public board strips uid', [['name' => 'Ada', 'score' => 20, 'ts' => 1000]], gamePublicBoard([
+    ['uid' => 7, 'name' => 'Ada', 'score' => 20, 'ts' => 1000],
+]));
+
+echo "\n$assertions assertions, $failures failure(s)\n";
+exit($failures === 0 ? 0 : 1);
