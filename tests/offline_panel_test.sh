@@ -1,0 +1,20 @@
+#!/usr/bin/env bash
+set -euo pipefail
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+PORT="${OFFLINE_TEST_PORT:-8136}"
+BASE="http://127.0.0.1:$PORT"
+TMP="$(mktemp -d)"
+SRV=""
+cleanup() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"; }
+trap cleanup EXIT
+php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" >"$TMP/server.log" 2>&1 &
+SRV=$!
+for _ in $(seq 1 100); do curl -fsS "$BASE/" >/dev/null 2>&1 && break; sleep 0.05; done
+curl -fsS "$BASE/" | grep -q 'id="offline-play"'
+curl -fsS "$BASE/" | grep -q 'id="offline-game-frame"'
+curl -fsS "$BASE/" | grep -q 'data-src="/game/"'
+timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir="$TMP/profile" --window-size=1280,720 --virtual-time-budget=3000 --dump-dom "$BASE/" >"$TMP/dom.html" 2>"$TMP/chrome.log"
+grep -q 'id="offline-play"' "$TMP/dom.html"
+grep -q 'id="offline-game-frame"' "$TMP/dom.html"
+node --check "$ROOT/public_html/assets/js/live.js"
+echo "ok - offline invitation and iframe hooks are present"
