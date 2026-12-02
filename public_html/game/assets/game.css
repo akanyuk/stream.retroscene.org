@@ -1,0 +1,55 @@
+:root { color-scheme: dark; }
+html, body {
+  margin: 0;
+  height: 100%;
+  background: #05060a;
+  overflow: hidden;
+}
+body {
+  display: grid;
+  grid-template-rows: minmax(0, 1fr) auto;
+  justify-items: center;
+  align-items: center;
+  color: #d7d7d7;
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+#game-stage {
+  position: relative;
+  line-height: 0;
+}
+#c {
+  display: block;
+  background: #0b1020;
+  image-rendering: pixelated;
+  image-rendering: crisp-edges;
+  touch-action: none;
+  outline: none;
+}
+#game-status {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 4px 8px;
+  background: #05060a;
+  color: #b9b9c9;
+  font-size: 11px;
+  line-height: 1.4;
+  text-align: center;
+  letter-spacing: 0.04em;
+}
+#game-status strong { color: #f2f2f2; font-weight: 600; }
+#game-status a {
+  color: #ffd166;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+#diag {
+  position: absolute;
+  left: -9999px;
+  top: 0;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+}

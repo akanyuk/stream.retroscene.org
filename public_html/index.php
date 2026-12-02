@@ -1,5 +1,6 @@
 <?php
 $const = include(__DIR__.'/const.php');
+header('Cache-Control: no-store');
 
 $recDir = __DIR__.'/../rec';
 $activeWindow = 5;
@@ -34,6 +35,30 @@ $activePage = 'live';
 $chatScheme = (isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] !== '' && strcasecmp($_SERVER['HTTPS'], 'off') !== 0) ? 'https' : 'http';
 $chatReturnTo = $chatScheme.'://'.(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '')
         .(isset($_SERVER['REQUEST_URI']) ? $_SERVER['REQUEST_URI'] : '/');
+
+$gameTitle = $const['gameTitle'] ?? 'ZEPPELIN RUN';
+
+// The offline panel status line only needs the signed-in display name. The
+// chat cookie is decoded only when the chat is on and the secret exists; the
+// uid and the secret are never rendered or exported.
+require_once __DIR__.'/includes/chat_token.php';
+$siteConfig = @include __DIR__.'/../site-config.php';
+if (!is_array($siteConfig)) {
+        $siteConfig = array();
+}
+$chatSsoSecret = isset($siteConfig['chatSsoSecret']) && is_string($siteConfig['chatSsoSecret'])
+        ? $siteConfig['chatSsoSecret']
+        : '';
+$offlineUser = null;
+if ($const['chatEnabled'] && $chatSsoSecret !== '' && isset($_COOKIE['stream_chat']) && is_string($_COOKIE['stream_chat'])) {
+        $claims = chatCookieDecode($_COOKIE['stream_chat'], $chatSsoSecret, time());
+        if ($claims !== null) {
+                $offlineUser = array('name' => $claims['name']);
+        }
+}
+$offlineSaving = $const['chatEnabled'] && $chatSsoSecret !== '';
+$offlineLoginUrl = rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode($chatReturnTo);
+
 include __DIR__.'/includes/header.php';
 ?>
                         <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
@@ -48,11 +73,31 @@ include __DIR__.'/includes/header.php';
                                                 </video-js>
                                                 <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
                                                 <div id="offline-panel" class="offline-panel" hidden>
-                                                        <div class="offline-title">Stream is offline</div>
-                                                        <div class="offline-note">The live stream has not started yet.</div>
+                                                        <div id="offline-intro">
+                                                                <div class="offline-title">Stream is offline</div>
+                                                                <div class="offline-note">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> while you wait.</div>
+                                                                <button id="offline-play" class="btn btn-primary" type="button">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></button>
 <?php if (!empty($files)): $latest = $files[0]; ?>
-                                                        <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
+                                                                <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
 <?php endif; ?>
+                                                                <div id="offline-user" class="offline-user">
+<?php if ($offlineUser !== null): ?>
+                                                                        Playing as <strong><?php echo htmlspecialchars($offlineUser['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></strong>
+<?php elseif ($offlineSaving): ?>
+                                                                        <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
+<?php else: ?>
+                                                                        Scores are read-only
+<?php endif; ?>
+                                                                </div>
+                                                        </div>
+                                                        <div id="offline-game" hidden>
+                                                                <button id="offline-game-close" type="button">× Close game</button>
+                                                                <iframe id="offline-game-frame" data-src="/game/" title="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></iframe>
+                                                        </div>
+                                                        <div id="offline-live" class="offline-live" hidden>
+                                                                <span>Stream is live</span>
+                                                                <button id="offline-watch-live" class="btn btn-primary btn-sm" type="button">Watch live</button>
+                                                        </div>
                                                 </div>
                                         </div>
                                 </div>
