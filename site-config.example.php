@@ -9,6 +9,11 @@ return array(
         // Optional icon image (http(s) URL or root-relative path) and its link.
         'icon' => '',
         'iconLink' => '',
+        // Game title shown in the offline panel, game menu, iframe title and
+        // chat announcements; empty means ZEPPELIN RUN (max 32 characters).
+        'gameTitle' => 'ZEPPELIN RUN',
+        // Timezone for the daily game board reset (any PHP timezone identifier).
+        'gameDayTimezone' => 'Europe/Moscow',
         'chatEnabled' => false,
         'chatSsoSecret' => '',
 );

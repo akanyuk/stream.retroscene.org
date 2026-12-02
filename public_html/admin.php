@@ -39,7 +39,8 @@ function adminPageStart($title) {
                 .admin-tab.active { color: #fff; border-bottom-color: #fff; }
                 .recording-download { color: rgba(255, 255, 255, .7); text-decoration: underline; }
                 .recording-download:hover, .recording-download:focus { color: #fff; }
-                #admin-panel-chat tbody .btn-danger { width: 5.5rem; }
+                #admin-panel-chat tbody .btn-danger, #admin-panel-game tbody .btn-danger { width: 5.5rem; }
+                #admin-panel-game pre { max-height: 24em; overflow: auto; background: rgba(0, 0, 0, .25); border-radius: .35rem; padding: .75rem; }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
 </head>
@@ -321,6 +322,9 @@ function adminFormatSize($bytes) {
 }
 
 require __DIR__.'/includes/chat_store.php';
+require __DIR__.'/includes/game_store.php';
+
+$const = require __DIR__.'/const.php';
 
 $config = adminLoadConfig();
 if (
@@ -389,8 +393,9 @@ if ($requestMethod === 'POST') {
                 $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
                 $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
                 $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
-                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300).');
+                $gameTitle = adminCleanText(isset($_POST['gameTitle']) ? $_POST['gameTitle'] : '', 32);
+                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null || $gameTitle === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300, game title: 32).');
                         adminRedirect();
                 }
                 if ($icon !== '') {
@@ -423,6 +428,7 @@ if ($requestMethod === 'POST') {
                 $updated['header'] = $header;
                 $updated['icon'] = $icon;
                 $updated['iconLink'] = $iconLink;
+                $updated['gameTitle'] = $gameTitle;
                 unset($updated['eventsUrl'], $updated['footerText']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
@@ -533,6 +539,35 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'game_delete') {
+                $gameBoard = isset($_POST['board']) ? (string) $_POST['board'] : '';
+                $gameUid = isset($_POST['uid']) ? intval($_POST['uid']) : 0;
+                if (($gameBoard !== 'today' && $gameBoard !== 'alltime') || $gameUid <= 0) {
+                        adminFlash('danger', 'Invalid game entry.');
+                        adminRedirect();
+                }
+                if (gameStoreDelete(gameStoreDir(), $gameBoard, $gameUid, time(), $const['gameDayTimezone'])) {
+                        adminFlash('success', 'Score deleted.');
+                } else {
+                        adminFlash('danger', 'Could not delete the score.');
+                }
+                adminRedirect();
+        }
+
+        if ($action === 'game_clear') {
+                $gameBoard = isset($_POST['board']) ? (string) $_POST['board'] : '';
+                if ($gameBoard !== 'today' && $gameBoard !== 'alltime') {
+                        adminFlash('danger', 'Invalid game board.');
+                        adminRedirect();
+                }
+                if (gameStoreClear(gameStoreDir(), $gameBoard, time(), $const['gameDayTimezone'])) {
+                        adminFlash('success', $gameBoard === 'today' ? 'Today\'s board cleared.' : 'All-time board cleared.');
+                } else {
+                        adminFlash('danger', 'Could not clear the board.');
+                }
+                adminRedirect();
+        }
+
         adminFlash('danger', 'Unknown action.');
         adminRedirect();
 }
@@ -573,6 +608,12 @@ $chatBroken = $chat === false;
 $chatConfigured = !empty($config['chatSsoSecret']);
 $chatEnabled = !empty($config['chatEnabled']);
 
+$gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
+$gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
+$gameAlltime = gameStoreRead(gameStoreDir(), 'alltime', time(), $const['gameDayTimezone']);
+$gameBroken = ($gameToday === false || $gameAlltime === false);
+$gameAudit = array_slice(@file(gameStoreDir() . '/audit.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -50);
+
 adminPageStart('Stream admin');
 ?>
 <div class="d-flex justify-content-between align-items-center mb-4">
@@ -588,6 +629,7 @@ adminPageStart('Stream admin');
         <button type="button" class="admin-tab active" id="admin-tab-branding" data-admin-tab="branding" role="tab" aria-controls="admin-panel-branding" aria-selected="true">Branding</button>
         <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
         <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
+        <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
 </div>
 <section id="admin-panel-branding" class="admin-panel" data-admin-panel="branding" role="tabpanel" aria-labelledby="admin-tab-branding">
         <h2 class="h5 mb-3">Branding</h2>
@@ -611,6 +653,11 @@ adminPageStart('Stream admin');
                         <label class="form-label" for="iconLink">Icon link</label>
                         <input class="form-control" type="url" id="iconLink" name="iconLink" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>">
                         <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="gameTitle">Game title</label>
+                        <input class="form-control" type="text" id="gameTitle" name="gameTitle" maxlength="32" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>">
+                        <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
@@ -720,6 +767,101 @@ adminPageStart('Stream admin');
                 </tbody>
         </table>
 <?php endif; ?>
+</section>
+<section id="admin-panel-game" class="admin-panel" data-admin-panel="game" role="tabpanel" aria-labelledby="admin-tab-game" hidden>
+        <h2 class="h5 mb-3">Game</h2>
+<?php if ($gameBroken): ?>
+        <p class="text-danger">Could not read the game boards. Check the permissions of <code>var/game</code>.</p>
+<?php else: ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
+                <h3 class="h6 mb-0">Today (<?php echo adminEsc($gameTodayKey)?>)</h3>
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Clear the leaderboard for today? This cannot be undone.')">
+                        <input type="hidden" name="action" value="game_clear">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <input type="hidden" name="board" value="today">
+                        <button class="btn btn-sm btn-danger" type="submit">Clear today</button>
+                </form>
+        </div>
+<?php if (empty($gameToday)): ?>
+        <p>No scores today.</p>
+<?php else: ?>
+        <table class="table table-dark table-sm align-middle">
+                <thead>
+                        <tr>
+                                <th scope="col">#</th>
+                                <th scope="col">Author</th>
+                                <th scope="col" class="text-end">Score</th>
+                                <th scope="col">Time</th>
+                                <th scope="col" class="text-end"></th>
+                        </tr>
+                </thead>
+                <tbody>
+<?php foreach ($gameToday as $gameRank => $row): ?>
+                        <tr>
+                                <td><?php echo $gameRank + 1?></td>
+                                <td><?php echo adminEsc($row['name'])?></td>
+                                <td class="text-end"><?php echo (int) $row['score']?></td>
+                                <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $row['ts']))?></td>
+                                <td class="text-end">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll>
+                                                <input type="hidden" name="action" value="game_delete">
+                                                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                                                <input type="hidden" name="board" value="today">
+                                                <input type="hidden" name="uid" value="<?php echo (int) $row['uid']?>">
+                                                <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                                        </form>
+                                </td>
+                        </tr>
+<?php endforeach;?>
+                </tbody>
+        </table>
+<?php endif; ?>
+        <div class="d-flex justify-content-between align-items-center gap-2 mb-3 mt-4">
+                <h3 class="h6 mb-0">All time</h3>
+                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Clear the all-time leaderboard? This cannot be undone.')">
+                        <input type="hidden" name="action" value="game_clear">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <input type="hidden" name="board" value="alltime">
+                        <button class="btn btn-sm btn-danger" type="submit">Clear all-time</button>
+                </form>
+        </div>
+<?php if (empty($gameAlltime)): ?>
+        <p>No all-time scores.</p>
+<?php else: ?>
+        <table class="table table-dark table-sm align-middle">
+                <thead>
+                        <tr>
+                                <th scope="col">#</th>
+                                <th scope="col">Author</th>
+                                <th scope="col" class="text-end">Score</th>
+                                <th scope="col">Time</th>
+                                <th scope="col" class="text-end"></th>
+                        </tr>
+                </thead>
+                <tbody>
+<?php foreach ($gameAlltime as $gameRank => $row): ?>
+                        <tr>
+                                <td><?php echo $gameRank + 1?></td>
+                                <td><?php echo adminEsc($row['name'])?></td>
+                                <td class="text-end"><?php echo (int) $row['score']?></td>
+                                <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $row['ts']))?></td>
+                                <td class="text-end">
+                                        <form method="post" action="/admin" class="m-0" data-keep-scroll>
+                                                <input type="hidden" name="action" value="game_delete">
+                                                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                                                <input type="hidden" name="board" value="alltime">
+                                                <input type="hidden" name="uid" value="<?php echo (int) $row['uid']?>">
+                                                <button class="btn btn-sm btn-danger" type="submit">Delete</button>
+                                        </form>
+                                </td>
+                        </tr>
+<?php endforeach;?>
+                </tbody>
+        </table>
+<?php endif; ?>
+<?php endif; ?>
+        <h3 class="h6 mt-4 mb-2">Audit</h3>
+        <pre class="small mb-0"><?php echo adminEsc(implode("\n", $gameAudit))?></pre>
 </section>
 <?php
 adminPageEnd();
