@@ -19,3 +19,6 @@
 /bin/
 
 PRODUCTION.md
+
+# Local git worktrees used by isolated feature work.
+/.worktrees/
