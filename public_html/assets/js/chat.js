@@ -258,7 +258,7 @@
       return;
     }
     element.classList.remove('tombstone');
-    body.style.color = messageColor(record.name);
+    body.style.color = record.system ? '#ffd166' : messageColor(record.name);
     body.textContent = '';
     var text = normalizeMessageText(record.text);
     var parts = splitQuote(text);
@@ -276,6 +276,7 @@
   function renderMessage(record) {
     var element = document.createElement('div');
     element.className = 'chat-message';
+    element.classList.toggle('chat-message-system', record.system === true);
     element.setAttribute('data-id', String(record.id));
     element.setAttribute('data-name', record.name ? String(record.name) : 'anonymous');
     element.setAttribute('data-text', normalizeMessageText(record.text));
@@ -344,7 +345,7 @@
     state.elements[id] = element;
     insertMessageOrdered(element, id);
     var quotedText = normalizeMessageText(record.text);
-    if (quotedText !== '' && !record.deleted && !state.quotedIndex[quotedText]) {
+    if (!record.system && quotedText !== '' && !record.deleted && !state.quotedIndex[quotedText]) {
       state.quotedIndex[quotedText] = {
         id: id,
         name: element.getAttribute('data-name') || 'anonymous',
@@ -784,6 +785,9 @@
       }
       var message = event.target.closest('.chat-message');
       if (!message) {
+        return;
+      }
+      if (message.classList.contains('chat-message-system')) {
         return;
       }
       if (event.target.closest('.chat-message-name')) {

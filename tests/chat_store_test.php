@@ -138,6 +138,19 @@ assert_same('read keeps message owner', [7, 8], array_column($read['messages'], 
 assert_same('read returns a 32 hex epoch', 32, strlen($read['epoch']));
 assert_same('read epoch is hex', 1, preg_match('/^[0-9a-f]{32}$/', $read['epoch']));
 
+$system = chatStoreAppend($dir, [
+    'uid' => 0,
+    'name' => '🏆 ZEPPELIN RUN',
+    'text' => '🏆 Ada entered the TOP 10! TODAY #1 — 20',
+    'posted' => 1002,
+    'system' => true,
+], 1002);
+assert_same('system flag is stored', true, $system['system']);
+$user = chatStoreAppend($dir, ['uid' => 9, 'name' => 'Cyd', 'text' => 'hi', 'posted' => 1003], 1003);
+assert_same('user messages default to non-system', false, $user['system']);
+$messages = chatStoreRead($dir, 1003)['messages'];
+assert_same('history exposes the system flag', true, $messages[2]['system']);
+
 // Retention: a record older than 86400 s is dropped on append and never read.
 $retentionDir = $root . '/retention';
 mkdir($retentionDir, 0775, true);

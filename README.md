@@ -23,14 +23,16 @@ public_html/                 nginx document root
   assets/vendor/             local Bootstrap, video.js
   const.php                  branding defaults and HLS URL
   stats.php                  viewer counter (hls-view-counter or fallback)
+  game/                      offline ZEPPELIN RUN game: shell, assets, leaderboard API
   assets/css/cover.css       site styles
   assets/js/chat.js          chat client
-  assets/js/live.js          player/recording switching
+  assets/js/live.js          player/recording switching, offline panel
   favicon.ico
 site-config.php              admin password + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
+var/game/                    game leaderboards, run tokens, audit log (gitignored)
 deploy/production/           production units, scripts, hls-view-counter patch
 media/mf11.mp4               looping source for the local test stream
 docker/php/                  PHP 8.5-FPM image
@@ -98,16 +100,26 @@ make record-cut
 - Automatic rotation uses `ffmpeg -re -t 3600`; the recorder saves the fragment and immediately starts the next one.
 - `RECORD_INTERVAL` is in seconds and defaults to `3600`.
 
+## Offline game
+
+While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/game/api.php`. Scores live in `var/game/` and are saved only for users logged in via events: a guest on a chat-enabled site sees `LOG IN TO SAVE`, while with chat/saving disabled the game shows `SCORES ARE READ-ONLY`. The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
+
 ## Routes
 
 | URL | Served by |
 |---|---|
 | `/` | `public_html/index.php` |
 | `/recordings` | 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
-| `/admin` | nginx rewrite to `public_html/admin.php`; login and client-side tabs Branding / Recordings / Chat (direct link only) |
+| `/admin` | nginx rewrite to `public_html/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (direct link only) |
 | `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
+| `/game/` | Offline ZEPPELIN RUN game shell (offered by the offline panel) |
+| `/game/api.php` | Game leaderboard JSON API (`boards`, `start`, `finish`) |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
+
+## Tests
+
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/offline_panel_test.sh`. The last two drive headless Chromium: both need `chromium` installed, and `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Also lint after edits: `find public_html -name '*.php' -print0 | xargs -0 -n1 php -l` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/game/assets/game.js`, `public_html/game/assets/leaderboard.js`.
 
 ## Notes
 

@@ -7,6 +7,8 @@ $const = array(
         'hlsUrl' => '/hls/main.m3u8',
         'chatEventsUrl' => 'https://events.retroscene.org',
         'chatEnabled' => false,
+        'gameTitle' => 'ZEPPELIN RUN',
+        'gameDayTimezone' => 'Europe/Moscow',
 );
 
 // Editable branding lives in the untracked site-config.php at the repo root.
@@ -16,10 +18,15 @@ $configFile = __DIR__.'/../site-config.php';
 if (is_file($configFile)) {
         $siteConfig = @include $configFile;
         if (is_array($siteConfig)) {
-                foreach (array('titlePrefix', 'header', 'icon', 'iconLink', 'chatEventsUrl') as $key) {
+                foreach (array('titlePrefix', 'header', 'icon', 'iconLink', 'chatEventsUrl', 'gameTitle', 'gameDayTimezone') as $key) {
                         if (isset($siteConfig[$key]) && is_string($siteConfig[$key])) {
                                 $const[$key] = $siteConfig[$key];
                         }
+                }
+                // An empty configured game title falls back to the default.
+                // gameDayTimezone is left raw; gameDayKey() validates it.
+                if ($const['gameTitle'] === '') {
+                        $const['gameTitle'] = 'ZEPPELIN RUN';
                 }
                 if ($const['iconLink'] === '' && isset($siteConfig['eventsUrl']) && is_string($siteConfig['eventsUrl'])) {
                         $const['iconLink'] = $siteConfig['eventsUrl'];

@@ -20,6 +20,15 @@
   var panel = document.getElementById('recordingsPanel');
   var offlinePanel = document.getElementById('offline-panel');
   var offlineRecording = document.getElementById('offline-recording');
+  var offlineIntro = document.getElementById('offline-intro');
+  var offlineGame = document.getElementById('offline-game');
+  var offlineGameFrame = document.getElementById('offline-game-frame');
+  var offlineGameClose = document.getElementById('offline-game-close');
+  var offlineLive = document.getElementById('offline-live');
+  var offlinePlay = document.getElementById('offline-play');
+  var offlineWatchLive = document.getElementById('offline-watch-live');
+  var gameOpen = false;
+  var livePending = false;
   var streamState = { online: false, known: false, checking: false };
 
   links.forEach(function (link) {
@@ -65,8 +74,123 @@
   }
 
   function setOffline(visible) {
+    if (!offlinePanel) {
+      return;
+    }
+    if (gameOpen) {
+      // An open game keeps the panel on screen whatever the stream does; the
+      // player only gets the "Stream is live" offer back.
+      offlinePanel.hidden = false;
+      if (offlineGame) {
+        offlineGame.hidden = false;
+      }
+      if (offlineIntro) {
+        offlineIntro.hidden = true;
+      }
+      if (offlineLive) {
+        offlineLive.hidden = visible;
+      }
+      return;
+    }
+    offlinePanel.hidden = !visible;
+    if (offlineGame) {
+      offlineGame.hidden = true;
+    }
+    if (offlineIntro) {
+      offlineIntro.hidden = !visible;
+    }
+    if (offlineLive) {
+      offlineLive.hidden = true;
+    }
+  }
+
+  // Keeps the offline panel on screen with the "Stream is live" offer, even
+  // while a game is open or the player has not chosen to watch live yet.
+  function showLiveOffer() {
+    if (!offlinePanel) {
+      return;
+    }
+    offlinePanel.hidden = false;
+    if (offlineGame) {
+      offlineGame.hidden = !gameOpen;
+    }
+    if (offlineIntro) {
+      offlineIntro.hidden = true;
+    }
+    if (offlineLive) {
+      offlineLive.hidden = false;
+    }
+  }
+
+  function openGame() {
+    if (!offlineGame || !offlineGameFrame) {
+      return;
+    }
+    if (!offlineGameFrame.getAttribute('src')) {
+      // Lazy and persistent: the src is set once so closing and reopening
+      // keeps the same paused run.
+      offlineGameFrame.addEventListener('load', function () {
+        try {
+          offlineGameFrame.contentWindow.focus();
+        } catch (error) {}
+      });
+      offlineGameFrame.src = offlineGameFrame.getAttribute('data-src') || '/game/';
+    }
+    gameOpen = true;
     if (offlinePanel) {
-      offlinePanel.hidden = !visible;
+      offlinePanel.hidden = false;
+    }
+    if (offlineIntro) {
+      offlineIntro.hidden = true;
+    }
+    if (offlineLive) {
+      offlineLive.hidden = true;
+    }
+    offlineGame.hidden = false;
+    // Reopening must hand keyboard control back to the game at once; the load
+    // listener above only fires on the first navigation.
+    try {
+      offlineGameFrame.contentWindow.focus();
+    } catch (error) {}
+  }
+
+  function closeGame() {
+    if (!gameOpen) {
+      return;
+    }
+    gameOpen = false;
+    if (offlineGameFrame && offlineGameFrame.contentWindow) {
+      try {
+        offlineGameFrame.contentWindow.postMessage({ type: 'game-pause' }, window.location.origin);
+      } catch (error) {}
+    }
+    if (offlineGame) {
+      offlineGame.hidden = true;
+    }
+    if (offlinePanel) {
+      offlinePanel.hidden = false;
+    }
+    if (streamState.online) {
+      livePending = true;
+      if (offlineIntro) {
+        offlineIntro.hidden = true;
+      }
+      if (offlineLive) {
+        offlineLive.hidden = false;
+      }
+      if (offlineWatchLive) {
+        offlineWatchLive.focus();
+      }
+    } else {
+      if (offlineLive) {
+        offlineLive.hidden = true;
+      }
+      if (offlineIntro) {
+        offlineIntro.hidden = false;
+      }
+      if (offlinePlay) {
+        offlinePlay.focus();
+      }
     }
   }
 
@@ -82,21 +206,35 @@
       streamState.online = online;
       streamState.known = true;
       if (document.body.getAttribute('data-viewing') === 'recording') {
+        livePending = false;
         setOffline(false);
         return;
       }
       if (online) {
-        setOffline(false);
         if (!wasOnline) {
-          playLive(false);
+          if (gameOpen) {
+            livePending = true;
+          } else {
+            playLive(false);
+            return;
+          }
+        }
+        if (gameOpen || livePending) {
+          // Never hide the offer and never start HLS behind an open game or
+          // over the banner the user has not clicked yet.
+          showLiveOffer();
+        } else {
+          setOffline(false);
         }
       } else {
+        livePending = false;
         setOffline(true);
         video.pause();
       }
     }).catch(function () {
       streamState.online = false;
       streamState.known = true;
+      livePending = false;
       if (document.body.getAttribute('data-viewing') !== 'recording') {
         setOffline(true);
         video.pause();
@@ -124,6 +262,8 @@
   }
 
   function playLive(pushState) {
+    closeGame();
+    livePending = false;
     setViewingState(false);
     setNav(false);
     setTitle(false);
@@ -143,6 +283,8 @@
   }
 
   function playRecording(file, pushState) {
+    closeGame();
+    livePending = false;
     var link = byFile[file];
     if (!link) {
       return false;
@@ -177,10 +319,35 @@
     });
   }
 
+  if (navRecordings) {
+    navRecordings.addEventListener('click', function () {
+      closeGame();
+    });
+  }
+
   if (offlineRecording) {
     offlineRecording.addEventListener('click', function (event) {
       event.preventDefault();
       playRecording(offlineRecording.getAttribute('data-file'), true);
+    });
+  }
+
+  if (offlinePlay) {
+    offlinePlay.addEventListener('click', function () {
+      openGame();
+    });
+  }
+
+  if (offlineGameClose) {
+    offlineGameClose.addEventListener('click', function () {
+      closeGame();
+    });
+  }
+
+  if (offlineWatchLive) {
+    offlineWatchLive.addEventListener('click', function () {
+      closeGame();
+      playLive(false);
     });
   }
 

@@ -239,6 +239,7 @@ case 'post':
                 'text' => $text,
                 'posted' => $now,
                 'deleted' => false,
+                'system' => false,
         ), $now);
         if ($entry === false) {
                 chatRespond(503, array('error' => 'Chat storage is unavailable'));
