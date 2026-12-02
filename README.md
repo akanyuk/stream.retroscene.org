@@ -102,7 +102,7 @@ make record-cut
 
 ## Offline game
 
-While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/game/api.php`. Scores live in `var/game/` and are saved only for users logged in via events (guests play with `LOG IN TO SAVE`). The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
+While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/game/api.php`. Scores live in `var/game/` and are saved only for users logged in via events: a guest on a chat-enabled site sees `LOG IN TO SAVE`, while with chat/saving disabled the game shows `SCORES ARE READ-ONLY`. The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
 
 ## Routes
 
@@ -119,7 +119,7 @@ While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/offline_panel_test.sh`. The last two drive headless Chromium and need `chromium` installed. Also lint after edits: `find public_html -name '*.php' -print0 | xargs -0 -n1 php -l` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/game/assets/game.js`, `public_html/game/assets/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/offline_panel_test.sh`. The last two drive headless Chromium: both need `chromium` installed, and `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Also lint after edits: `find public_html -name '*.php' -print0 | xargs -0 -n1 php -l` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/game/assets/game.js`, `public_html/game/assets/leaderboard.js`.
 
 ## Notes
 
