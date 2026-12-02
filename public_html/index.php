@@ -39,7 +39,7 @@ include __DIR__.'/includes/header.php';
                         <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
                                 <div class="live-video">
                                         <div class="video-frame">
-                                                <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
+                                                <video-js id="vid1" class="vjs-default-skin vjs-fill" controls<?php echo $viewingRecording ? ' autoplay' : ''; ?> muted playsinline>
 <?php if ($viewingRecording): ?>
                                                         <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
 <?php else: ?>
@@ -47,6 +47,13 @@ include __DIR__.'/includes/header.php';
 <?php endif; ?>
                                                 </video-js>
                                                 <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <div id="offline-panel" class="offline-panel" hidden>
+                                                        <div class="offline-title">Stream is offline</div>
+                                                        <div class="offline-note">The live stream has not started yet.</div>
+<?php if (!empty($files)): $latest = $files[0]; ?>
+                                                        <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
+<?php endif; ?>
+                                                </div>
                                         </div>
                                 </div>
 <?php if ($const['chatEnabled']): ?>
@@ -105,6 +112,7 @@ window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | J
 const player = document.getElementById('vid1') ? videojs('vid1') : null;
 const liveStatsUrl = '/stats.php?live=1';
 
+<?php if ($viewingRecording): ?>
 if (player) {
         player.ready(function () {
                 player.muted(true);
@@ -114,6 +122,7 @@ if (player) {
                 }
         });
 }
+<?php endif; ?>
 
 setInterval(updateNumViewers, 10000);
 updateNumViewers();

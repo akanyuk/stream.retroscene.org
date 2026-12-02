@@ -164,6 +164,34 @@ main.inner.cover {
   min-height: 0;
 }
 
+.offline-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: .6rem;
+  padding: 1rem;
+  text-align: center;
+  background-color: rgba(0, 0, 0, .72);
+}
+
+.offline-panel[hidden] {
+  display: none;
+}
+
+.offline-title {
+  font-size: 1.25rem;
+  font-weight: 700;
+}
+
+.offline-note {
+  font-size: .9rem;
+  color: rgba(255, 255, 255, .65);
+}
+
 .rec-label {
   position: absolute;
   top: .5rem;
@@ -176,15 +204,6 @@ main.inner.cover {
   background-color: #198754;
   border-radius: 2px;
   pointer-events: none;
-}
-
-.rec-label:not([hidden]) {
-  animation: rec-label-slide 0.9s ease-out;
-}
-
-@keyframes rec-label-slide {
-  from { opacity: 0; transform: translateX(-60px); }
-  to { opacity: 1; transform: translateX(0); }
 }
 
 .live-layout-no-chat .live-video {
