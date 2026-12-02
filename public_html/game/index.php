@@ -21,7 +21,7 @@ if ($const['chatEnabled'] && $ssoSecret !== '' && isset($_COOKIE['stream_chat'])
         }
 }
 
-$saving = $gameUser !== null && $const['chatEnabled'];
+$saving = $const['chatEnabled'] && $ssoSecret !== '';
 $loginUrl = rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode('/');
 
 $config = array(
