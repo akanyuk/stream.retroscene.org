@@ -5,6 +5,10 @@
  * State lives above the document root in <repo>/var/game (or GAME_DATA_DIR):
  *   alltime.jsonl            one row per player, best score only
  *   daily/YYYY-MM-DD.jsonl   the same, scoped to one calendar day
+ *   runs.json                consumed run-token nonces
+ *   rate.json                submission timestamps per bucket and key
+ *   audit.log                rejected-submission log
+ *   secret                   HMAC key for run tokens
  *   game.lock                flock() target for every mutation
  *
  * Rows are JSON objects: {"uid":int,"name":string,"score":int,"ts":int}.
@@ -18,6 +22,7 @@
  */
 
 require_once __DIR__ . '/game_http.php';
+require_once __DIR__ . '/game_token.php';
 
 const GAME_DAILY_ARCHIVE_DAYS = 30;
 
@@ -378,4 +383,153 @@ function gameStoreWriteAtomic(string $path, string $content): bool {
         return false;
     }
     return true;
+}
+
+/**
+ * Verifies a run token and reserves its nonce.
+ *
+ * Returns ['start' => int, 'elapsed' => int] for a fresh, valid token. An
+ * invalid or already used token, or any store failure, returns false.
+ */
+function gameStoreConsumeRun(string $dir, string $token, int $uid, int $now, string $secret): array|false {
+    $claims = gameTokenVerify($token, $secret, $uid, $now);
+    if ($claims === null) {
+        return false;
+    }
+    if (!gameStoreEnsureDir($dir)) {
+        return false;
+    }
+    $lock = gameStoreLock($dir);
+    if ($lock === null) {
+        return false;
+    }
+    $runs = gameStoreLoadJsonObject($dir . '/runs.json');
+    if ($runs === false) {
+        gameStoreUnlock($lock);
+        return false;
+    }
+    $nonce = $claims['nonce'];
+    if (isset($runs[$nonce])) {
+        gameStoreUnlock($lock);
+        return false;
+    }
+    $cutoff = $now - 2 * GAME_RUN_TTL;
+    foreach ($runs as $key => $entry) {
+        if (!is_array($entry) || !isset($entry['start']) || !is_numeric($entry['start'])) {
+            unset($runs[$key]);
+        } elseif ((int)$entry['start'] < $cutoff) {
+            unset($runs[$key]);
+        }
+    }
+    $runs[$nonce] = ['uid' => $uid, 'start' => $claims['start'], 'used' => $now];
+    $encoded = json_encode($runs, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+    if ($encoded === false) {
+        gameStoreUnlock($lock);
+        return false;
+    }
+    $written = gameStoreWriteAtomic($dir . '/runs.json', $encoded);
+    gameStoreUnlock($lock);
+    if (!$written) {
+        return false;
+    }
+    return ['start' => $claims['start'], 'elapsed' => $now - $claims['start']];
+}
+
+/**
+ * Counts one attempt against a rate limit and reports whether it is allowed.
+ *
+ * State is {bucket: {key: [timestamps]}} in rate.json. Every bucket is pruned
+ * of entries older than max(600, $window) seconds; the current key is allowed
+ * when fewer than $limit of its timestamps fall inside $window, and only an
+ * allowed attempt is recorded. Returns false on any lock, read or write
+ * failure.
+ */
+function gameStoreRateAllowed(string $dir, string $bucket, string $key, int $limit, int $window, int $now): bool {
+    if (!gameStoreEnsureDir($dir)) {
+        return false;
+    }
+    $lock = gameStoreLock($dir);
+    if ($lock === null) {
+        return false;
+    }
+    $rate = gameStoreLoadJsonObject($dir . '/rate.json');
+    if ($rate === false) {
+        gameStoreUnlock($lock);
+        return false;
+    }
+    $retention = max(600, $window);
+    foreach ($rate as $pruneBucket => $keys) {
+        if (!is_array($keys)) {
+            unset($rate[$pruneBucket]);
+            continue;
+        }
+        foreach ($keys as $pruneKey => $stamps) {
+            if (!is_array($stamps)) {
+                unset($rate[$pruneBucket][$pruneKey]);
+                continue;
+            }
+            $kept = [];
+            foreach ($stamps as $stamp) {
+                if (is_numeric($stamp) && (int)$stamp > $now - $retention) {
+                    $kept[] = (int)$stamp;
+                }
+            }
+            if ($kept === []) {
+                unset($rate[$pruneBucket][$pruneKey]);
+            } else {
+                $rate[$pruneBucket][$pruneKey] = $kept;
+            }
+        }
+        if ($rate[$pruneBucket] === []) {
+            unset($rate[$pruneBucket]);
+        }
+    }
+    $count = 0;
+    foreach ($rate[$bucket][$key] ?? [] as $stamp) {
+        if ($stamp > $now - $window) {
+            $count++;
+        }
+    }
+    $allowed = $count < $limit;
+    if ($allowed) {
+        $rate[$bucket][$key][] = $now;
+        $encoded = json_encode($rate, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE);
+        if ($encoded === false || !gameStoreWriteAtomic($dir . '/rate.json', $encoded)) {
+            gameStoreUnlock($lock);
+            return false;
+        }
+    }
+    gameStoreUnlock($lock);
+    return $allowed;
+}
+
+/**
+ * Appends one rejected-submission line to audit.log; failures are ignored.
+ */
+function gameStoreAudit(string $dir, string $message, int $now): void {
+    if (!gameStoreEnsureDir($dir)) {
+        return;
+    }
+    @file_put_contents($dir . '/audit.log', gmdate('c', $now) . ' ' . $message . "\n", FILE_APPEND | LOCK_EX);
+}
+
+/**
+ * Reads a JSON object file used by the run and rate stores.
+ *
+ * Returns [] when the file is missing, false when it exists but cannot be
+ * read or does not decode to an object/array.
+ */
+function gameStoreLoadJsonObject(string $path): array|false {
+    if (!file_exists($path)) {
+        return [];
+    }
+    if (!is_file($path)) {
+        return false;
+    }
+    $raw = @file_get_contents($path);
+    if (!is_string($raw)) {
+        return false;
+    }
+    $decoded = json_decode($raw, true);
+    return is_array($decoded) ? $decoded : false;
 }
