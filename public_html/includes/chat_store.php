@@ -162,6 +162,62 @@ function chatStoreDelete(string $dir, int $id): bool {
 }
 
 /**
+ * Removes one message from the store permanently (used for tombstones).
+ *
+ * Writes the new log first and rotates the epoch last, so lock-free clients
+ * reset their feed and stop rendering the removed tombstone.
+ */
+function chatStorePurge(string $dir, int $id): bool {
+    if (!is_dir($dir)) {
+        return false;
+    }
+    $lock = chatStoreLock($dir);
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $messages = chatStoreLoadMessages($dir);
+        if ($messages === false) {
+            return false;
+        }
+        $state = chatStoreLoadState($dir);
+        if ($state === false) {
+            return false;
+        }
+        if ($state === null) {
+            $nextId = 1;
+            foreach ($messages as $message) {
+                $nextId = max($nextId, $message['id'] + 1);
+            }
+            $state = ['next_id' => $nextId, 'epoch' => chatStoreNewEpoch()];
+        }
+
+        $found = false;
+        foreach ($messages as $index => $message) {
+            if ($message['id'] === $id) {
+                array_splice($messages, $index, 1);
+                $found = true;
+                break;
+            }
+        }
+        if (!$found) {
+            return false;
+        }
+
+        if (!chatStoreWriteMessages($dir, $messages)) {
+            return false;
+        }
+        $state['epoch'] = chatStoreNewEpoch();
+        if (!chatStoreWriteAtomic($dir . '/state.json', json_encode($state, JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE))) {
+            return false;
+        }
+        return true;
+    } finally {
+        chatStoreUnlock($lock);
+    }
+}
+
+/**
  * Deletes every message and starts a new epoch; the id sequence continues.
  *
  * The log is emptied first and state.json is replaced afterwards, so a

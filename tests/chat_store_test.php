@@ -187,6 +187,16 @@ assert_same('tombstone has deleted true', true, $deleted[0]['deleted']);
 assert_same('tombstone text is empty', '', $deleted[0]['text']);
 assert_same('other records are untouched', 'beta', $deleted[1]['text']);
 
+// Purge: a tombstone can be removed from the log entirely, clients refetch.
+$purgeEpoch = chatStoreRead($deleteDir, 1100)['epoch'];
+assert_same('purge reports success for an existing id', true, chatStorePurge($deleteDir, 1));
+assert_same('purge reports failure for a missing id', false, chatStorePurge($deleteDir, 99));
+$purged = chatStoreRead($deleteDir, 1100);
+assert_same('purge removes the record', [2], array_column($purged['messages'], 'id'));
+assert_same('purge generates a new epoch', true, $purged['epoch'] !== $purgeEpoch);
+$stateAfterPurge = json_decode((string)file_get_contents($deleteDir . '/state.json'), true);
+assert_same('purge keeps next_id', 3, (int)$stateAfterPurge['next_id']);
+
 // Clear: empty log, fresh epoch, next append continues the id sequence.
 $clearDir = $root . '/clear';
 mkdir($clearDir, 0775, true);
