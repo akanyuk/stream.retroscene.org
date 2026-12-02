@@ -98,4 +98,40 @@ window.streamLive = {
 window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 <script src="/assets/js/chat.js"></script>
-<?php include __DIR__.'/includes/footer.php'; ?>
+                </main>
+        </div>
+
+<script>
+const player = document.getElementById('vid1') ? videojs('vid1') : null;
+const liveStatsUrl = '/stats.php?live=1';
+
+if (player) {
+        player.ready(function () {
+                player.muted(true);
+                var playPromise = player.play();
+                if (playPromise && playPromise.catch) {
+                        playPromise.catch(function () {});
+                }
+        });
+}
+
+setInterval(updateNumViewers, 10000);
+updateNumViewers();
+function updateNumViewers() {
+        if (document.body.getAttribute('data-viewing') === 'recording') {
+                return;
+        }
+        fetch(liveStatsUrl).then(response => response.json()).then(response => {
+                var liveLink = document.getElementById('nav-live');
+                if (!liveLink) {
+                        return;
+                }
+                var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
+                liveLink.textContent = 'Live (' + count + ')';
+        }).catch(function () {});
+}
+</script>
+<script src="/assets/js/live.js"></script>
+
+</body>
+</html>

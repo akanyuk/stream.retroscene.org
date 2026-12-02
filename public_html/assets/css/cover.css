@@ -171,6 +171,15 @@ main.inner.cover {
   text-align: left;
 }
 
+.rec-label:not([hidden]) {
+  animation: rec-label-slide 0.9s ease-out;
+}
+
+@keyframes rec-label-slide {
+  from { opacity: 0; transform: translateX(-60px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
 .live-layout-no-chat .live-video {
   flex: 1 1 100%;
 }
@@ -200,15 +209,6 @@ main.inner.cover {
   position: relative;
   flex: 1 1 0;
   min-width: 0;
-}
-
-/*
- * Footer
- */
-.mastfoot {
-  padding: 1rem 1.5rem;
-  font-size: small;
-  color: rgba(255, 255, 255, .3);
 }
 
 /*
@@ -303,6 +303,42 @@ main.inner.cover {
 .chat-message-body a:hover,
 .chat-message-body a:focus {
   color: inherit;
+}
+
+.chat-quote {
+  margin: .3rem 0 .45rem;
+  padding: .35rem .5rem;
+  color: #d8d8d8;
+  background-color: #3c3c3c;
+  border-left: 3px solid #777;
+  border-radius: 0;
+  cursor: pointer;
+}
+
+.chat-quote:hover,
+.chat-quote:focus {
+  background-color: #454545;
+}
+
+.chat-quote-author {
+  margin-bottom: .15rem;
+  font-size: .75rem;
+  font-weight: 700;
+  color: #bdbdbd;
+}
+
+.chat-quote-text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.chat-message-highlight {
+  animation: chat-highlight 2s ease;
+}
+
+@keyframes chat-highlight {
+  from { background-color: rgba(255, 255, 255, .18); }
+  to { background-color: transparent; }
 }
 
 .chat-message.tombstone .chat-message-body {

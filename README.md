@@ -20,7 +20,6 @@ public_html/                 nginx document root
   recordings.php             301 redirect for old /recordings links
   admin.php                  admin UI (URL: /admin, no navigation link)
   includes/header.php        shared head, nav, and <main> opening
-  includes/footer.php        shared footer, player init, viewer polling
   assets/vendor/             local Bootstrap, video.js
   const.php                  branding defaults and HLS URL
   stats.php                  viewer counter (hls-view-counter or fallback)
@@ -113,4 +112,4 @@ make record-cut
 - Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `public_html/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` and `footerText` stay plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `public_html/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).

@@ -39,6 +39,7 @@ function adminPageStart($title) {
                 .admin-tab.active { color: #fff; border-bottom-color: #fff; }
                 .recording-download { color: rgba(255, 255, 255, .7); text-decoration: underline; }
                 .recording-download:hover, .recording-download:focus { color: #fff; }
+                #admin-panel-chat tbody .btn-danger { width: 5.5rem; }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
 </head>
@@ -386,11 +387,10 @@ if ($requestMethod === 'POST') {
         if ($action === 'save') {
                 $titlePrefix = adminCleanText(isset($_POST['titlePrefix']) ? $_POST['titlePrefix'] : '', 100);
                 $header = adminCleanText(isset($_POST['header']) ? $_POST['header'] : '', 1000);
-                $footerText = adminCleanText(isset($_POST['footerText']) ? $_POST['footerText'] : '', 200);
                 $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
                 $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
-                if ($titlePrefix === null || $header === null || $footerText === null || $icon === null || $iconLink === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, footer: 200, icon/icon link: 300).');
+                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300).');
                         adminRedirect();
                 }
                 if ($icon !== '') {
@@ -421,10 +421,9 @@ if ($requestMethod === 'POST') {
                 $updated = $config;
                 $updated['titlePrefix'] = $titlePrefix;
                 $updated['header'] = $header;
-                $updated['footerText'] = $footerText;
                 $updated['icon'] = $icon;
                 $updated['iconLink'] = $iconLink;
-                unset($updated['eventsUrl']);
+                unset($updated['eventsUrl'], $updated['footerText']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
                         adminRedirect();
@@ -612,10 +611,6 @@ adminPageStart('Stream admin');
                         <label class="form-label" for="iconLink">Icon link</label>
                         <input class="form-control" type="url" id="iconLink" name="iconLink" maxlength="300" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>">
                         <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="footerText">Footer text</label>
-                        <input class="form-control" type="text" id="footerText" name="footerText" maxlength="200" value="<?php echo adminEsc($config['footerText'])?>">
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
