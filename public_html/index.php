@@ -1,5 +1,6 @@
 <?php
 $const = include(__DIR__.'/const.php');
+header('Cache-Control: no-store');
 
 $recDir = __DIR__.'/../rec';
 $activeWindow = 5;

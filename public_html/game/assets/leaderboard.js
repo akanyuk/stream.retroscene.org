@@ -133,7 +133,13 @@
       state.loaded = true;
       state.offline = false;
       const ranks = data.ranks || {};
-      return { today: rank(ranks.today), alltime: rank(ranks.alltime) };
+      const improved = data.improved || {};
+      return {
+        today: rank(ranks.today),
+        alltime: rank(ranks.alltime),
+        improvedToday: improved.today === true,
+        improvedAlltime: improved.alltime === true,
+      };
     } catch (e) {
       state.offline = true;
       return null;

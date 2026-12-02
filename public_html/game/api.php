@@ -62,6 +62,11 @@ function gameApiAudit(string $dir, int $now, string $reason, int $uid = 0): void
     $ip = isset($_SERVER['REMOTE_ADDR']) && is_string($_SERVER['REMOTE_ADDR'])
         ? preg_replace('/[^0-9a-fA-F:.]/', '', $_SERVER['REMOTE_ADDR'])
         : '';
+    // Bound unauthenticated origin/session failures so a single client cannot
+    // flood the audit log before authenticating.
+    if (!gameStoreRateAllowed($dir, 'audit', hash('sha256', 'audit|'.$ip), 30, 60, $now)) {
+        return;
+    }
     gameStoreAudit($dir, 'api '.$reason.' ip='.$ip.' uid='.$uid, $now);
 }
 
@@ -269,6 +274,10 @@ if ($action === 'finish') {
         'ranks' => array(
             'today' => $result['today']['rank'],
             'alltime' => $result['alltime']['rank'],
+        ),
+        'improved' => array(
+            'today' => (bool) $result['today']['improved'],
+            'alltime' => (bool) $result['alltime']['improved'],
         ),
         'boards' => array(
             'today' => array(

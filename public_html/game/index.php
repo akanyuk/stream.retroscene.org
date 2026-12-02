@@ -1,6 +1,7 @@
 <?php
 $const = include __DIR__.'/../const.php';
 require_once __DIR__.'/../includes/chat_token.php';
+header('Cache-Control: no-store');
 
 $siteConfig = @include dirname(__DIR__, 2).'/site-config.php';
 if (!is_array($siteConfig)) {
