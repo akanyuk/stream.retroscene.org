@@ -122,6 +122,8 @@ make logs              # follow all logs
 make sh                # shell in the PHP container
 make down              # stop containers
 make record-cut        # finalize current fragment (local host only)
+make stream-stop       # stop stream+recorder and remove HLS (offline test)
+make stream-start      # start stream+recorder again
 make admin-init        # create site-config.php + local write permissions
 ```
 
@@ -273,7 +275,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `docker/nginx/config/nginx.conf` | Docroot, rewrites, PHP-FPM upstream, `/rec/`, `/hls/` |
 | `docker/php/Dockerfile` | PHP 8.5-FPM image and `allow_url_fopen` setting |
 | `docker-compose.yml` | nginx (`${STREAM_PORT:-80}:80`), PHP, stream, and recorder services; bind mounts; `hls-data` volume |
-| `Makefile` | `up`, `down`, `logs`, `sh`, `record-cut`, `help` targets |
+| `Makefile` | `up`, `down`, `logs`, `sh`, `record-cut`, `stream-stop`, `stream-start`, `admin-init`, `help` targets |
 | `.gitignore` | Ignores `.env`, `.idea`, `.vscode`, and `rec/*` except `.gitkeep` |
 
 ## Runtime/Tooling Preferences
@@ -285,7 +287,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Autoplay policy:** live playback starts muted; unmuted autoplay would be blocked in most browsers.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
 - **Recorder:** Alpine ffmpeg; it records the HLS stream with `-re -t $RECORD_INTERVAL` (default 3600), `-c copy`, and `+faststart`. It mounts `${WWW_ROOT}/rec` at `/rec`, uses the host `/etc/localtime`, and depends on nginx. It exposes no network port.
-- **Manual rotation:** local-only via `docker compose exec -T recorder /usr/local/bin/record-cut` (wrapped by `make record-cut`). nginx explicitly returns 404 for `/record/*`; there is no HTTP control endpoint.
+- **Manual rotation:** local-only via `docker compose exec -T recorder /usr/local/bin/record-cut` (wrapped by `make record-cut`). Live/offline testing is local-only via `make stream-stop` (stops stream+recorder and removes HLS) and `make stream-start`. nginx explicitly returns 404 for `/record/*`; there is no HTTP control endpoint.
 - **Automatic rotation:** `ffmpeg -t` stops the current recording after `RECORD_INTERVAL` seconds, the loop saves it, and a new recording starts immediately.
 - **Ports:** nginx publishes `${STREAM_PORT:-80}:80` (default 80, `STREAM_PORT=8080` when events runs on host port 80). Production runs `hls-view-counter` on `127.0.0.1:9966`; Docker local has no such backend and uses the page-ping fallback (`var/viewers.json`).
 - **Package manager:** none for the app. Do not assume `composer install` or `npm install` applies; vendored frontend files are committed directly.

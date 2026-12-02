@@ -57,6 +57,8 @@ make down   # stop containers
 make logs   # follow logs
 make sh     # shell in the PHP container
 make record-cut  # force-save current fragment (local host only)
+make stream-stop   # stop stream/recorder and remove HLS (offline test)
+make stream-start  # start stream/recorder again
 make admin-init  # create site-config.php and local write access
 make help   # list targets
 ```

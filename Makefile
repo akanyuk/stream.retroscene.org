@@ -1,4 +1,4 @@
-.PHONY: all up down logs sh record-cut admin-init help
+.PHONY: all up down logs sh record-cut admin-init stream-stop stream-start help
 
 all: up
 
@@ -16,6 +16,16 @@ sh: ## Open a shell in the PHP container
 
 record-cut: ## Force-save the current fragment and start a new one (local only)
 	docker compose exec -T recorder /usr/local/bin/record-cut
+
+stream-stop: ## Stop the local stream and recorder, then delete HLS files (offline test)
+	docker compose stop stream
+	docker compose stop recorder
+	docker compose run --rm --no-deps --entrypoint sh stream -c 'rm -f /hls/main.m3u8 /hls/segment_*.ts'
+	@echo "Stream stopped; HLS files removed. Open http://localhost:8082/"
+
+stream-start: ## Start the local stream and recorder again
+	docker compose up -d stream recorder
+	@echo "Starting stream; check http://localhost:8082/hls/main.m3u8 in a few seconds."
 
 admin-init: ## Create site-config.php and grant write access to PHP (local dev only)
 	cp -n site-config.example.php site-config.php
