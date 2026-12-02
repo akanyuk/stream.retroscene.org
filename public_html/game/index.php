@@ -46,7 +46,7 @@ $config = array(
 </div>
 <div id="game-status">
 <?php if ($gameUser !== null): ?>Playing as <strong><?php echo htmlspecialchars($gameUser['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></strong>
-<?php elseif ($const['chatEnabled']): ?><a href="<?php echo htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
+<?php elseif ($saving): ?><a href="<?php echo htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
 <?php else: ?>Scores are read-only
 <?php endif; ?>
 </div>
@@ -54,6 +54,7 @@ $config = array(
 <script>
 window.gameConfig = <?php echo json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;
 </script>
+<script src="/game/assets/leaderboard.js" defer></script>
 <script src="/game/assets/game.js" defer></script>
 </body>
 </html>
