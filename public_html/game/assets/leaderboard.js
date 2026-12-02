@@ -117,7 +117,6 @@
       });
       if (!res.ok || !data || data.ok !== true) {
         if (res.status === 401) state.user = null;
-        if (res.status === 503) state.saving = false;
         if (res.status >= 500) state.offline = true;
         return null;
       }

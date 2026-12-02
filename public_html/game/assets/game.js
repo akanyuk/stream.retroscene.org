@@ -98,10 +98,6 @@ const FONT = {
   "'": '00100/00100/00000/00000/00000/00000/00000',
   '#': '01010/11111/01010/01010/11111/01010/00000',
   ',': '00000/00000/00000/00000/01100/01100/00100',
-  '\u2190': '00000/00100/01000/11111/01000/00100/00000',
-  '\u2192': '00000/00100/00010/11111/00010/00100/00000',
-  '\u00b7': '00000/00000/00000/01100/01100/00000/00000',
-  '\u2014': '00000/00000/00000/11111/00000/00000/00000',
   ' ': '00000/00000/00000/00000/00000/00000/00000',
 };
 
@@ -475,7 +471,7 @@ function saveMessage(rankToday, rankAlltime) {
   const parts = [];
   if (rankToday != null) parts.push('TODAY #' + rankToday);
   if (rankAlltime != null) parts.push('ALL TIME #' + rankAlltime);
-  return 'SAVED \u2014 ' + (parts.length ? parts.join(' \u00b7 ') : 'NOT IN TOP 10');
+  return 'SAVED - ' + (parts.length ? parts.join(' / ') : 'NOT IN TOP 10');
 }
 
 function maybeSubmit(score) {
@@ -869,6 +865,8 @@ function drawMenu(g) {
   const rows = board.today.scores;
   if (board.offline) {
     text(g, 'SCORES UNAVAILABLE', W / 2, 112, 1, COLORS.yellow, { align: 'center' });
+  } else if (!board.loaded) {
+    text(g, 'LOADING SCORES...', W / 2, 112, 1, COLORS.white, { align: 'center' });
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 112, 1, COLORS.white, { align: 'center' });
   } else {
@@ -893,24 +891,44 @@ function shorten(name, max) {
 
 function drawDead(g) {
   dim(g, 0.55);
-  text(g, 'CRASHED', W / 2, 36, 2, COLORS.brightRed, { align: 'center' });
-  text(g, 'SCORE ' + game.score, W / 2, 62, 1, COLORS.brightWhite, { align: 'center' });
-  text(g, 'BEST ' + game.best, W / 2, 74, 1, COLORS.white, { align: 'center' });
+  text(g, 'CRASHED', W / 2, 26, 2, COLORS.brightRed, { align: 'center' });
+  text(g, 'SCORE ' + game.score, W / 2, 50, 1, COLORS.brightWhite, { align: 'center' });
+  text(g, 'BEST ' + game.best, W / 2, 62, 1, COLORS.white, { align: 'center' });
   const ranks = [];
   if (game.rankToday != null) ranks.push('TODAY #' + game.rankToday);
   if (game.rankAlltime != null) ranks.push('ALL TIME #' + game.rankAlltime);
   if (ranks.length) {
-    text(g, ranks.join(' \u00b7 '), W / 2, 86, 1, COLORS.brightYellow, { align: 'center' });
+    text(g, ranks.join(' / '), W / 2, 74, 1, COLORS.brightYellow, { align: 'center' });
   } else if (!board.saving) {
-    text(g, 'SCORES ARE READ-ONLY', W / 2, 86, 1, COLORS.yellow, { align: 'center' });
+    text(g, 'SCORES ARE READ-ONLY', W / 2, 74, 1, COLORS.yellow, { align: 'center' });
   } else if (!window.GameBoard.isAuthed()) {
-    text(g, 'LOG IN TO SAVE', W / 2, 86, 1, COLORS.yellow, { align: 'center' });
+    text(g, 'LOG IN TO SAVE', W / 2, 74, 1, COLORS.yellow, { align: 'center' });
   } else {
-    text(g, 'NOT SAVED', W / 2, 86, 1, COLORS.white, { align: 'center' });
+    text(g, 'NOT SAVED', W / 2, 74, 1, COLORS.white, { align: 'center' });
   }
+
+  g.fillStyle = COLORS.black;
+  g.fillRect(46, 84, W - 92, 58);
+  text(g, 'TODAY TOP 5', W / 2, 86, 1, COLORS.white, { align: 'center' });
+  const rows = board.today.scores;
+  if (board.offline) {
+    text(g, 'SCORES UNAVAILABLE', W / 2, 110, 1, COLORS.yellow, { align: 'center' });
+  } else if (!board.loaded) {
+    text(g, 'LOADING SCORES...', W / 2, 110, 1, COLORS.white, { align: 'center' });
+  } else if (rows.length === 0) {
+    text(g, 'NO SCORES YET', W / 2, 110, 1, COLORS.white, { align: 'center' });
+  } else {
+    rows.slice(0, 5).forEach((row, i) => {
+      const y = 96 + i * 9;
+      text(g, '#' + (i + 1), 52, y, 1, COLORS.white);
+      text(g, shorten(row.name, 12), 72, y, 1, COLORS.brightWhite);
+      text(g, String(row.score), W - 52, y, 1, COLORS.brightYellow, { align: 'right' });
+    });
+  }
+
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
-  if (blink) text(g, 'SPACE - AGAIN', W / 2, 108, 1, COLORS.brightWhite, { align: 'center' });
-  text(g, 'L LEADERBOARD', W / 2, 124, 1, COLORS.white, { align: 'center' });
+  if (blink) text(g, 'SPACE - AGAIN', W / 2, 152, 1, COLORS.brightWhite, { align: 'center' });
+  text(g, 'L LEADERBOARD', W / 2, 168, 1, COLORS.white, { align: 'center' });
 }
 
 function drawBoard(g) {
@@ -928,6 +946,8 @@ function drawBoard(g) {
   const rows = boardRows();
   if (board.offline) {
     text(g, 'SCORES UNAVAILABLE', W / 2, 88, 1, COLORS.yellow, { align: 'center' });
+  } else if (!board.loaded) {
+    text(g, 'LOADING SCORES...', W / 2, 88, 1, COLORS.white, { align: 'center' });
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 88, 1, COLORS.white, { align: 'center' });
   } else {
@@ -939,7 +959,7 @@ function drawBoard(g) {
       text(g, String(row.score), W - 24, y, 1, color, { align: 'right' });
     });
   }
-  text(g, 'TAB / \u2190 \u2192 - SWITCH   ESC - BACK', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
+  text(g, 'TAB - SWITCH   ESC - BACK', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
 }
 
 function drawPaused(g) {
@@ -951,7 +971,7 @@ function drawPaused(g) {
 function drawToast(g) {
   if (!game.toast) return;
   const blink = game.toast.t > 0.4 || Math.floor(game.elapsed * 8) % 2 === 0;
-  if (blink) text(g, game.toast.text, W / 2, H - 30, 1, COLORS.brightYellow, { align: 'center' });
+  if (blink) text(g, game.toast.text, W / 2, H - 36, 1, COLORS.brightYellow, { align: 'center' });
 }
 
 function render() {
@@ -1098,6 +1118,18 @@ window.addEventListener('keydown', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  if (game.mode === 'board') {
+    const rect = canvas.getBoundingClientRect();
+    if (rect.width > 0 && rect.height > 0) {
+      const x = ((e.clientX - rect.left) * W) / rect.width;
+      const y = ((e.clientY - rect.top) * H) / rect.height;
+      if (y >= 0 && y <= 24) {
+        board.tab = x < W / 2 ? 'today' : 'alltime';
+        sfx.ui();
+      }
+    }
+    return;
+  }
   onPrimary();
 });
 
