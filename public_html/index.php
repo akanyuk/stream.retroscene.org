@@ -81,7 +81,7 @@ include __DIR__.'/includes/header.php';
 <?php else: ?>
                 <div class="recording-links">
 <?php foreach ($files as $f): ?>
-                        <a class="recording-link<?php echo $f === $initialFile ? ' active' : ''?>" data-file="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?>" href="/?file=<?php echo rawurlencode($f)?>"><?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?></a>
+                        <a class="recording-link<?php echo $f === $initialFile ? ' active' : ''?>" data-file="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?>" href="/rec/<?php echo htmlspecialchars(rawurlencode($f), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>"><?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?></a>
 <?php endforeach; ?>
                 </div>
 <?php endif; ?>

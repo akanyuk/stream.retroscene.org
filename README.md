@@ -92,7 +92,7 @@ make record-cut
 
 `make record-cut` runs `docker compose exec -T recorder /usr/local/bin/record-cut`. There is **no HTTP endpoint**: nginx returns `404` for `/record/...`. The manual command is not reachable from the web.
 
-- Files are written to `rec/` and appear in the Recordings offcanvas and at `/rec/<file>`.
+- Files are written to `rec/` and appear in the Recordings offcanvas and at `/rec/<file>`; the offcanvas link is the real file URL, while a normal click switches the player.
 - Names use second resolution (`test-YYYY-MM-DD-HH-MM-SS.mp4`) and the host timezone; the archive list also accepts the older minute form.
 - Automatic rotation uses `ffmpeg -re -t 3600`; the recorder saves the fragment and immediately starts the next one.
 - `RECORD_INTERVAL` is in seconds and defaults to `3600`.
@@ -103,7 +103,7 @@ make record-cut
 |---|---|
 | `/` | `public_html/index.php` |
 | `/recordings` | 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
-| `/admin` | nginx rewrite to `public_html/admin.php`; login, branding, recording deletion (direct link only) |
+| `/admin` | nginx rewrite to `public_html/admin.php`; login and client-side tabs Branding / Recordings / Chat (direct link only) |
 | `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
