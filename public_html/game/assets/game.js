@@ -342,6 +342,7 @@ const game = {
   best: parseInt(store.get('zr_best', '0'), 10) || 0,
   rankToday: null,
   rankAlltime: null,
+  saveState: null,
   runTokenPromise: null,
   runToken: null,
   playerY: H / 2 - 6,
@@ -442,6 +443,7 @@ function resetRun() {
   game.score = 0;
   game.rankToday = null;
   game.rankAlltime = null;
+  game.saveState = null;
   game.runTokenPromise = null;
   game.runToken = null;
   game.playerY = H / 2 - 8;
@@ -467,10 +469,13 @@ function startGame() {
   sfx.ui();
 }
 
-function saveMessage(rankToday, rankAlltime) {
+function saveMessage(rankToday, rankAlltime, improved) {
   const parts = [];
   if (rankToday != null) parts.push('TODAY #' + rankToday);
   if (rankAlltime != null) parts.push('ALL TIME #' + rankAlltime);
+  if (!improved) {
+    return parts.length ? 'BEST - ' + parts.join(' / ') : 'NOT IMPROVED';
+  }
   return 'SAVED - ' + (parts.length ? parts.join(' / ') : 'NOT IN TOP 10');
 }
 
@@ -486,19 +491,24 @@ function maybeSubmit(score) {
   }
   const tokenPromise = game.runTokenPromise || window.GameBoard.start();
   game.runTokenPromise = tokenPromise;
+  game.saveState = 'pending';
   tokenPromise.then((token) => {
     if (!token) return null;
     return window.GameBoard.submit(score, token);
-  }).then((ranks) => {
-    if (!ranks) {
+  }).then((result) => {
+    if (!result) {
+      game.saveState = 'error';
       toast('NOT SAVED');
       return;
     }
-    game.rankToday = ranks.today;
-    game.rankAlltime = ranks.alltime;
-    toast(saveMessage(ranks.today, ranks.alltime));
+    game.rankToday = result.today;
+    game.rankAlltime = result.alltime;
+    const improved = result.improvedToday || result.improvedAlltime;
+    game.saveState = improved ? 'saved' : 'best';
+    toast(saveMessage(result.today, result.alltime, improved));
     window.GameBoard.load();
   }).catch(() => {
+    game.saveState = 'error';
     toast('NOT SAVED');
   });
 }
@@ -903,6 +913,12 @@ function drawDead(g) {
     text(g, 'SCORES ARE READ-ONLY', W / 2, 74, 1, COLORS.yellow, { align: 'center' });
   } else if (!window.GameBoard.isAuthed()) {
     text(g, 'LOG IN TO SAVE', W / 2, 74, 1, COLORS.yellow, { align: 'center' });
+  } else if (game.saveState === 'pending') {
+    text(g, 'SAVING...', W / 2, 74, 1, COLORS.white, { align: 'center' });
+  } else if (game.saveState === 'saved') {
+    text(g, 'SAVED - NOT IN TOP 10', W / 2, 74, 1, COLORS.white, { align: 'center' });
+  } else if (game.saveState === 'best') {
+    text(g, 'BEST - NOT IN TOP 10', W / 2, 74, 1, COLORS.white, { align: 'center' });
   } else {
     text(g, 'NOT SAVED', W / 2, 74, 1, COLORS.white, { align: 'center' });
   }

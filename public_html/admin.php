@@ -11,8 +11,40 @@ const ADMIN_REC_DIR = __DIR__.'/../rec';
 header('Cache-Control: no-store, max-age=0');
 header('X-Robots-Tag: noindex, nofollow');
 
-function adminEsc($value) {
-        return htmlspecialchars((string) $value, ENT_QUOTES, 'UTF-8');
+function adminEsc($value, $flags = ENT_QUOTES) {
+        return htmlspecialchars((string) $value, $flags, 'UTF-8');
+}
+
+/**
+ * Last lines of a text file, reading at most the last $bytes of it.
+ */
+function adminTail(string $path, int $bytes = 262144, int $lines = 50): array {
+        $size = @filesize($path);
+        $handle = @fopen($path, 'rb');
+        if ($handle === false) {
+                return array();
+        }
+        $start = ($size !== false && $size > $bytes) ? $size - $bytes : 0;
+        if ($start > 0 && @fseek($handle, $start) !== 0) {
+                @rewind($handle);
+                $start = 0;
+        }
+        $data = @stream_get_contents($handle);
+        @fclose($handle);
+        if (!is_string($data) || $data === '') {
+                return array();
+        }
+        $parts = preg_split('/\r?\n/', $data);
+        if (!is_array($parts)) {
+                return array();
+        }
+        if ($start > 0 && $parts !== array()) {
+                array_shift($parts); // partial first line
+        }
+        $parts = array_values(array_filter($parts, function ($line) {
+                return $line !== '';
+        }));
+        return array_slice($parts, -$lines);
 }
 
 function adminPageStart($title) {
@@ -612,7 +644,7 @@ $gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
 $gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
 $gameAlltime = gameStoreRead(gameStoreDir(), 'alltime', time(), $const['gameDayTimezone']);
 $gameBroken = ($gameToday === false || $gameAlltime === false);
-$gameAudit = array_slice(@file(gameStoreDir() . '/audit.log', FILE_IGNORE_NEW_LINES | FILE_SKIP_EMPTY_LINES) ?: [], -50);
+$gameAudit = adminTail(gameStoreDir() . '/audit.log');
 
 adminPageStart('Stream admin');
 ?>
@@ -658,6 +690,7 @@ adminPageStart('Stream admin');
                         <label class="form-label" for="gameTitle">Game title</label>
                         <input class="form-control" type="text" id="gameTitle" name="gameTitle" maxlength="32" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>">
                         <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
+                        <div class="form-text">Use Latin characters; the in-game pixel font only supports ASCII.</div>
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
@@ -861,7 +894,7 @@ adminPageStart('Stream admin');
 <?php endif; ?>
 <?php endif; ?>
         <h3 class="h6 mt-4 mb-2">Audit</h3>
-        <pre class="small mb-0"><?php echo adminEsc(implode("\n", $gameAudit))?></pre>
+        <pre class="small mb-0"><?php echo adminEsc(implode("\n", $gameAudit), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 </section>
 <?php
 adminPageEnd();

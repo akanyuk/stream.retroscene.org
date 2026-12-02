@@ -28,6 +28,7 @@
   var offlinePlay = document.getElementById('offline-play');
   var offlineWatchLive = document.getElementById('offline-watch-live');
   var gameOpen = false;
+  var livePending = false;
   var streamState = { online: false, known: false, checking: false };
 
   links.forEach(function (link) {
@@ -103,6 +104,24 @@
     }
   }
 
+  // Keeps the offline panel on screen with the "Stream is live" offer, even
+  // while a game is open or the player has not chosen to watch live yet.
+  function showLiveOffer() {
+    if (!offlinePanel) {
+      return;
+    }
+    offlinePanel.hidden = false;
+    if (offlineGame) {
+      offlineGame.hidden = !gameOpen;
+    }
+    if (offlineIntro) {
+      offlineIntro.hidden = true;
+    }
+    if (offlineLive) {
+      offlineLive.hidden = false;
+    }
+  }
+
   function openGame() {
     if (!offlineGame || !offlineGameFrame) {
       return;
@@ -152,6 +171,7 @@
       offlinePanel.hidden = false;
     }
     if (streamState.online) {
+      livePending = true;
       if (offlineIntro) {
         offlineIntro.hidden = true;
       }
@@ -186,21 +206,35 @@
       streamState.online = online;
       streamState.known = true;
       if (document.body.getAttribute('data-viewing') === 'recording') {
+        livePending = false;
         setOffline(false);
         return;
       }
       if (online) {
-        setOffline(false);
-        if (!wasOnline && !gameOpen) {
-          playLive(false);
+        if (!wasOnline) {
+          if (gameOpen) {
+            livePending = true;
+          } else {
+            playLive(false);
+            return;
+          }
+        }
+        if (gameOpen || livePending) {
+          // Never hide the offer and never start HLS behind an open game or
+          // over the banner the user has not clicked yet.
+          showLiveOffer();
+        } else {
+          setOffline(false);
         }
       } else {
+        livePending = false;
         setOffline(true);
         video.pause();
       }
     }).catch(function () {
       streamState.online = false;
       streamState.known = true;
+      livePending = false;
       if (document.body.getAttribute('data-viewing') !== 'recording') {
         setOffline(true);
         video.pause();
@@ -229,6 +263,7 @@
 
   function playLive(pushState) {
     closeGame();
+    livePending = false;
     setViewingState(false);
     setNav(false);
     setTitle(false);
@@ -249,6 +284,7 @@
 
   function playRecording(file, pushState) {
     closeGame();
+    livePending = false;
     var link = byFile[file];
     if (!link) {
       return false;

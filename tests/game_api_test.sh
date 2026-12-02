@@ -42,6 +42,7 @@ TOKEN="$(GAME_DATA_DIR="$TMP" php -r '
 FINISH="$(curl -fsS -X POST "$BASE/game/api.php?action=finish" -H "Origin: $BASE" -H "X-Requested-With: XMLHttpRequest" -H "Content-Type: application/json" -H "Cookie: stream_chat=$COOKIE" --data "{\"token\":\"$TOKEN\",\"score\":120}")"
 echo "$FINISH" | grep -q '"today":1'
 echo "$FINISH" | grep -q '"alltime":1'
+echo "$FINISH" | grep -q '"improved"'
 echo "ok - authenticated finish saves a score"
 
 STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/game/api.php?action=finish" -H "Origin: $BASE" -H "X-Requested-With: XMLHttpRequest" -H "Content-Type: application/json" -H "Cookie: stream_chat=$COOKIE" --data "{\"token\":\"$TOKEN\",\"score\":120}")"

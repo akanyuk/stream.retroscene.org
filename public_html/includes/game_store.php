@@ -25,6 +25,8 @@ require_once __DIR__ . '/game_http.php';
 require_once __DIR__ . '/game_token.php';
 
 const GAME_DAILY_ARCHIVE_DAYS = 30;
+const GAME_AUDIT_MAX_BYTES = 1048576;
+const GAME_AUDIT_KEEP_BYTES = 262144;
 
 /**
  * Absolute path of the board store directory (above the document root).
@@ -63,12 +65,13 @@ function gameStoreRead(string $dir, string $board, int $now, string $tz): array|
  *           GAME_TOP_N
  *   entered whether the submission is a new top-GAME_TOP_N entry
  *   first   whether it took rank 1 from a different position
+ *   improved whether the score replaced the stored one
  * Returns false when the boards cannot be read or written.
  */
 function gameStoreSubmit(string $dir, int $uid, string $name, int $score, int $now, string $tz): array|false {
     $result = [
-        'today' => ['rank' => null, 'entered' => false, 'first' => false],
-        'alltime' => ['rank' => null, 'entered' => false, 'first' => false],
+        'today' => ['rank' => null, 'entered' => false, 'first' => false, 'improved' => false],
+        'alltime' => ['rank' => null, 'entered' => false, 'first' => false, 'improved' => false],
     ];
     if ($score <= 0) {
         return $result;
@@ -318,7 +321,8 @@ function gameStoreRank(array $rows, int $uid): ?int {
  * Applies one submission to an already loaded board and writes it when the
  * score improved.
  *
- * Returns the rank/entered/first report, or false when the write fails.
+ * Returns the rank/entered/first/improved report, or false when the write
+ * fails.
  */
 function gameStoreUpdateBoard(string $path, array $rows, int $uid, string $name, int $score, int $now): array|false {
     $oldRank = gameStoreRank($rows, $uid);
@@ -346,6 +350,7 @@ function gameStoreUpdateBoard(string $path, array $rows, int $uid, string $name,
             && $newRank <= GAME_TOP_N
             && ($oldRank === null || $oldRank > GAME_TOP_N),
         'first' => $changed && $newRank === 1 && $oldRank !== 1,
+        'improved' => $changed,
     ];
 }
 
@@ -510,7 +515,52 @@ function gameStoreAudit(string $dir, string $message, int $now): void {
     if (!gameStoreEnsureDir($dir)) {
         return;
     }
-    @file_put_contents($dir . '/audit.log', gmdate('c', $now) . ' ' . $message . "\n", FILE_APPEND | LOCK_EX);
+    $path = $dir . '/audit.log';
+    @file_put_contents($path, gmdate('c', $now) . ' ' . $message . "\n", FILE_APPEND | LOCK_EX);
+    clearstatcache(true, $path);
+    $size = @filesize($path);
+    if ($size !== false && $size > GAME_AUDIT_MAX_BYTES) {
+        gameStoreTrimAudit($path);
+    }
+}
+
+/**
+ * Rewrites audit.log down to its last GAME_AUDIT_KEEP_BYTES bytes; failures
+ * are ignored.
+ */
+function gameStoreTrimAudit(string $path): void {
+    $handle = @fopen($path, 'c+');
+    if ($handle === false) {
+        return;
+    }
+    if (!@flock($handle, LOCK_EX)) {
+        @fclose($handle);
+        return;
+    }
+    $stat = @fstat($handle);
+    $size = is_array($stat) ? (int) $stat['size'] : 0;
+    if ($size > GAME_AUDIT_KEEP_BYTES) {
+        $tail = '';
+        if (@fseek($handle, $size - GAME_AUDIT_KEEP_BYTES) === 0) {
+            $read = @stream_get_contents($handle);
+            if (is_string($read)) {
+                $tail = $read;
+            }
+        }
+        if ($tail !== '') {
+            // Drop the partial first line so the log starts on a whole entry.
+            $nl = strpos($tail, "\n");
+            if ($nl !== false) {
+                $tail = substr($tail, $nl + 1);
+            }
+            if (@ftruncate($handle, 0) && @rewind($handle)) {
+                @fwrite($handle, $tail);
+                @fflush($handle);
+            }
+        }
+    }
+    @flock($handle, LOCK_UN);
+    @fclose($handle);
 }
 
 /**
