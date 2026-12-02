@@ -98,6 +98,10 @@ const FONT = {
   "'": '00100/00100/00000/00000/00000/00000/00000',
   '#': '01010/11111/01010/01010/11111/01010/00000',
   ',': '00000/00000/00000/00000/01100/01100/00100',
+  '\u2190': '00000/00100/01000/11111/01000/00100/00000',
+  '\u2192': '00000/00100/00010/11111/00010/00100/00000',
+  '\u00b7': '00000/00000/00000/01100/01100/00000/00000',
+  '\u2014': '00000/00000/00000/11111/00000/00000/00000',
   ' ': '00000/00000/00000/00000/00000/00000/00000',
 };
 
@@ -340,7 +344,10 @@ const game = {
   prevMode: null,
   score: 0,
   best: parseInt(store.get('zr_best', '0'), 10) || 0,
-  rank: 0,
+  rankToday: null,
+  rankAlltime: null,
+  runTokenPromise: null,
+  runToken: null,
   playerY: H / 2 - 6,
   vy: 0,
   buildings: [],
@@ -359,22 +366,21 @@ const game = {
   elapsed: 0,
 };
 
-// Placeholder board state; Task 7 replaces it with the API client.
-const board = {
-  loaded: false,
-  offline: true,
-  today: { date: '', scores: [] },
-  alltime: { scores: [] },
-  user: null,
-  tab: 'today',
-};
+// Leaderboard state, owned by the API client loaded before this script.
+const board = window.GameBoard.state;
 
 window.__diag = {
   errors: [],
   frames: 0,
   state: () => game.mode,
   score: () => game.score,
-  board: () => ({ loaded: board.loaded, offline: board.offline, tab: board.tab }),
+  board: () => ({
+    loaded: board.loaded,
+    offline: board.offline,
+    saving: board.saving,
+    user: board.user ? board.user.name : null,
+    tab: board.tab,
+  }),
   // read-only: external checks need it, it never changes state
   snapshot: () => ({
     mode: game.mode,
@@ -405,6 +411,13 @@ function syncDiag() {
     score: game.score,
     frames: game.frames,
     api: board.offline ? 'offline' : 'online',
+    board: {
+      loaded: board.loaded,
+      offline: board.offline,
+      saving: board.saving,
+      user: board.user ? board.user.name : null,
+      tab: board.tab,
+    },
     errors: window.__diag.errors,
   });
 }
@@ -431,7 +444,10 @@ function currentSpacing() {
 
 function resetRun() {
   game.score = 0;
-  game.rank = 0;
+  game.rankToday = null;
+  game.rankAlltime = null;
+  game.runTokenPromise = null;
+  game.runToken = null;
   game.playerY = H / 2 - 8;
   game.vy = 0;
   game.buildings = [];
@@ -445,8 +461,50 @@ function resetRun() {
 
 function startGame() {
   resetRun();
+  if (window.GameBoard.isAuthed()) {
+    game.runTokenPromise = window.GameBoard.start();
+    game.runTokenPromise.then((token) => {
+      game.runToken = token;
+    });
+  }
   game.mode = 'play';
   sfx.ui();
+}
+
+function saveMessage(rankToday, rankAlltime) {
+  const parts = [];
+  if (rankToday != null) parts.push('TODAY #' + rankToday);
+  if (rankAlltime != null) parts.push('ALL TIME #' + rankAlltime);
+  return 'SAVED \u2014 ' + (parts.length ? parts.join(' \u00b7 ') : 'NOT IN TOP 10');
+}
+
+function maybeSubmit(score) {
+  if (score <= 0) return;
+  if (!board.saving) {
+    toast('SCORES ARE READ-ONLY');
+    return;
+  }
+  if (!window.GameBoard.isAuthed()) {
+    toast('LOG IN VIA EVENTS TO SAVE');
+    return;
+  }
+  const tokenPromise = game.runTokenPromise || window.GameBoard.start();
+  game.runTokenPromise = tokenPromise;
+  tokenPromise.then((token) => {
+    if (!token) return null;
+    return window.GameBoard.submit(score, token);
+  }).then((ranks) => {
+    if (!ranks) {
+      toast('NOT SAVED');
+      return;
+    }
+    game.rankToday = ranks.today;
+    game.rankAlltime = ranks.alltime;
+    toast(saveMessage(ranks.today, ranks.alltime));
+    window.GameBoard.load();
+  }).catch(() => {
+    toast('NOT SAVED');
+  });
 }
 
 function die(cause) {
@@ -461,6 +519,7 @@ function die(cause) {
     game.best = game.score;
     store.set('zr_best', game.best);
   }
+  maybeSubmit(game.score);
 }
 
 function bumpScore() {
@@ -807,19 +866,20 @@ function drawMenu(g) {
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
   if (blink) text(g, 'PRESS SPACE TO FLY', W / 2, 92, 1, COLORS.brightWhite, { align: 'center' });
 
-  const rows = boardRows();
-  if (!board.loaded || board.offline) {
-    text(g, 'SCORES OFFLINE', W / 2, 112, 1, COLORS.yellow, { align: 'center' });
+  const rows = board.today.scores;
+  if (board.offline) {
+    text(g, 'SCORES UNAVAILABLE', W / 2, 112, 1, COLORS.yellow, { align: 'center' });
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 112, 1, COLORS.white, { align: 'center' });
   } else {
     g.fillStyle = COLORS.black;
-    g.fillRect(46, 104, W - 92, 54);
-    text(g, 'TOP PILOTS', W / 2, 108, 1, COLORS.white, { align: 'center' });
+    g.fillRect(46, 104, W - 92, 60);
+    text(g, 'TODAY TOP 5', W / 2, 108, 1, COLORS.white, { align: 'center' });
     rows.slice(0, 5).forEach((row, i) => {
       const y = 120 + i * 9;
-      const label = (i + 1) + ' ' + shorten(row.name, 10) + ' ' + row.score;
-      text(g, label, W / 2, y, 1, COLORS.brightWhite, { align: 'center' });
+      text(g, '#' + (i + 1), 50, y, 1, COLORS.white);
+      text(g, shorten(row.name, 14), 72, y, 1, COLORS.brightWhite);
+      text(g, String(row.score), W - 50, y, 1, COLORS.brightYellow, { align: 'right' });
     });
   }
 
@@ -836,10 +896,17 @@ function drawDead(g) {
   text(g, 'CRASHED', W / 2, 36, 2, COLORS.brightRed, { align: 'center' });
   text(g, 'SCORE ' + game.score, W / 2, 62, 1, COLORS.brightWhite, { align: 'center' });
   text(g, 'BEST ' + game.best, W / 2, 74, 1, COLORS.white, { align: 'center' });
-  if (game.rank > 0) {
-    text(g, 'RANK #' + game.rank, W / 2, 86, 1, COLORS.brightYellow, { align: 'center' });
-  } else if (board.offline) {
-    text(g, 'OFFLINE - NOT SAVED', W / 2, 86, 1, COLORS.yellow, { align: 'center' });
+  const ranks = [];
+  if (game.rankToday != null) ranks.push('TODAY #' + game.rankToday);
+  if (game.rankAlltime != null) ranks.push('ALL TIME #' + game.rankAlltime);
+  if (ranks.length) {
+    text(g, ranks.join(' \u00b7 '), W / 2, 86, 1, COLORS.brightYellow, { align: 'center' });
+  } else if (!board.saving) {
+    text(g, 'SCORES ARE READ-ONLY', W / 2, 86, 1, COLORS.yellow, { align: 'center' });
+  } else if (!window.GameBoard.isAuthed()) {
+    text(g, 'LOG IN TO SAVE', W / 2, 86, 1, COLORS.yellow, { align: 'center' });
+  } else {
+    text(g, 'NOT SAVED', W / 2, 86, 1, COLORS.white, { align: 'center' });
   }
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
   if (blink) text(g, 'SPACE - AGAIN', W / 2, 108, 1, COLORS.brightWhite, { align: 'center' });
@@ -848,30 +915,31 @@ function drawDead(g) {
 
 function drawBoard(g) {
   dim(g, 0.72);
-  text(g, 'TOP 10', W / 2, 8, 2, COLORS.brightYellow, { align: 'center' });
 
   const todayColor = board.tab === 'today' ? COLORS.brightYellow : COLORS.white;
   const allColor = board.tab === 'alltime' ? COLORS.brightYellow : COLORS.white;
-  text(g, 'TODAY', W / 2 - 44, 30, 1, todayColor, { align: 'center' });
-  text(g, 'ALL TIME', W / 2 + 44, 30, 1, allColor, { align: 'center' });
+  text(g, 'TODAY', 88, 14, 1, todayColor, { align: 'center' });
+  text(g, 'ALL TIME', 220, 14, 1, allColor, { align: 'center' });
+
+  if (board.tab === 'today' && board.today.date) {
+    text(g, board.today.date, W / 2, 30, 1, COLORS.white, { align: 'center' });
+  }
 
   const rows = boardRows();
-  if (!board.loaded || board.offline) {
-    text(g, 'SCORES OFFLINE', W / 2, 88, 1, COLORS.yellow, { align: 'center' });
+  if (board.offline) {
+    text(g, 'SCORES UNAVAILABLE', W / 2, 88, 1, COLORS.yellow, { align: 'center' });
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 88, 1, COLORS.white, { align: 'center' });
   } else {
     rows.slice(0, 10).forEach((row, i) => {
-      const y = 46 + i * 11;
-      const date = new Date((row.ts || 0) * 1000);
-      const d = isNaN(date.getTime()) ? '----------' : date.toISOString().slice(0, 10);
-      text(g, String(i + 1).padStart(2, ' '), 14, y, 1, COLORS.white);
-      text(g, shorten(row.name, 14), 34, y, 1, COLORS.brightWhite);
-      text(g, String(row.score), W - 106, y, 1, COLORS.brightYellow, { align: 'right' });
-      text(g, d, W - 12, y, 1, COLORS.white, { align: 'right' });
+      const y = 48 + i * 12;
+      const color = i === 0 ? COLORS.brightYellow : COLORS.brightWhite;
+      text(g, '#' + (i + 1), 16, y, 1, COLORS.white);
+      text(g, shorten(row.name, 14), 44, y, 1, color);
+      text(g, String(row.score), W - 24, y, 1, color, { align: 'right' });
     });
   }
-  text(g, 'ESC - BACK', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
+  text(g, 'TAB / \u2190 \u2192 - SWITCH   ESC - BACK', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
 }
 
 function drawPaused(g) {
@@ -999,10 +1067,20 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
+  if (key === 'tab' || key === 'arrowleft' || key === 'arrowright') {
+    if (game.mode === 'board') {
+      e.preventDefault();
+      board.tab = board.tab === 'today' ? 'alltime' : 'today';
+      sfx.ui();
+    }
+    return;
+  }
+
   if (key === 'l') {
     if (game.mode === 'menu' || game.mode === 'dead') {
       game.prevMode = game.mode;
       game.mode = 'board';
+      window.GameBoard.load();
       sfx.ui();
     } else if (game.mode === 'board') {
       game.mode = game.prevMode || 'menu';
@@ -1056,5 +1134,6 @@ function fit() {
 window.addEventListener('resize', fit);
 
 // ---------- start ----------
+window.GameBoard.load();
 fit();
 requestAnimationFrame(step);

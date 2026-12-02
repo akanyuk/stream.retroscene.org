@@ -44,6 +44,12 @@ if (255, 255, 0) not in unique:
     sys.exit('screenshot has no ZX bright yellow; the canvas did not render')
 print('ok - screenshot has {} unique colours'.format(len(colours)))
 PY
+curl -fsS "$BASE/game/api.php?action=boards" | grep -q '"ok":true'
+echo "ok - boards endpoint answers"
+curl -fsS "$BASE/game/" | grep -q 'leaderboard.js'
+echo "ok - leaderboard client is loaded"
+node --check "$ROOT/public_html/game/assets/leaderboard.js"
+echo "ok - leaderboard.js parses"
 echo "ok - smoke complete"
 
 exit 0
