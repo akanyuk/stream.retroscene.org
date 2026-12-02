@@ -18,6 +18,9 @@
   var navLive = document.getElementById('nav-live');
   var navRecordings = document.getElementById('nav-recordings');
   var panel = document.getElementById('recordingsPanel');
+  var offlinePanel = document.getElementById('offline-panel');
+  var offlineRecording = document.getElementById('offline-recording');
+  var streamState = { online: false, known: false, checking: false };
 
   links.forEach(function (link) {
     byFile[link.getAttribute('data-file')] = link;
@@ -61,6 +64,48 @@
     }
   }
 
+  function setOffline(visible) {
+    if (offlinePanel) {
+      offlinePanel.hidden = !visible;
+    }
+  }
+
+  function checkStream() {
+    if (streamState.checking) {
+      return;
+    }
+    streamState.checking = true;
+    var url = config.url + (config.url.indexOf('?') === -1 ? '?' : '&') + '_=' + Date.now();
+    fetch(url, { method: 'HEAD', cache: 'no-store' }).then(function (response) {
+      var online = response.ok;
+      var wasOnline = streamState.online;
+      streamState.online = online;
+      streamState.known = true;
+      if (document.body.getAttribute('data-viewing') === 'recording') {
+        setOffline(false);
+        return;
+      }
+      if (online) {
+        setOffline(false);
+        if (!wasOnline) {
+          playLive(false);
+        }
+      } else {
+        setOffline(true);
+        video.pause();
+      }
+    }).catch(function () {
+      streamState.online = false;
+      streamState.known = true;
+      if (document.body.getAttribute('data-viewing') !== 'recording') {
+        setOffline(true);
+        video.pause();
+      }
+    }).then(function () {
+      streamState.checking = false;
+    });
+  }
+
   function hidePanel() {
     if (!panel || !window.bootstrap || !window.bootstrap.Offcanvas) {
       return;
@@ -79,12 +124,21 @@
   }
 
   function playLive(pushState) {
-    startPlayback({ src: config.url, type: 'application/x-mpegURL' });
     setViewingState(false);
     setNav(false);
     setTitle(false);
     if (pushState) {
       window.history.pushState({}, '', '/');
+    }
+    if (streamState.online) {
+      setOffline(false);
+      startPlayback({ src: config.url, type: 'application/x-mpegURL' });
+    } else {
+      setOffline(true);
+      video.pause();
+      if (!streamState.checking) {
+        checkStream();
+      }
     }
   }
 
@@ -93,6 +147,7 @@
     if (!link) {
       return false;
     }
+    setOffline(false);
     startPlayback({ src: '/rec/' + encodeURIComponent(file), type: 'video/mp4' });
     setViewingState(true, link);
     setNav(true);
@@ -122,6 +177,13 @@
     });
   }
 
+  if (offlineRecording) {
+    offlineRecording.addEventListener('click', function (event) {
+      event.preventDefault();
+      playRecording(offlineRecording.getAttribute('data-file'), true);
+    });
+  }
+
   window.addEventListener('popstate', function () {
     var file = currentFileFromUrl();
     if (file && playRecording(file, false)) {
@@ -144,4 +206,7 @@
     setNav(false);
     setTitle(false);
   }
+
+  checkStream();
+  window.setInterval(checkStream, 15000);
 })();
