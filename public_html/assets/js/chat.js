@@ -34,6 +34,7 @@
     epoch: null,
     afterId: 0,
     elements: Object.create(null),
+    quotedIndex: Object.create(null),
     pendingNew: 0,
     loadingHistory: false,
     reload: false,
@@ -129,6 +130,122 @@
     return MESSAGE_COLORS[hash % MESSAGE_COLORS.length];
   }
 
+  function normalizeMessageText(value) {
+    return String(value == null ? '' : value)
+      .replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
+  }
+
+  /**
+   * Splits leading "> " lines (the quote block) from the message body.
+   */
+  function splitQuote(text) {
+    var lines = String(text).split('\n');
+    var quoted = [];
+    var index = 0;
+    while (index < lines.length && lines[index].charAt(0) === '>') {
+      quoted.push(lines[index].replace(/^>\s?/, ''));
+      index += 1;
+    }
+    if (!quoted.length) {
+      return { quote: '', body: String(text) };
+    }
+    return { quote: quoted.join('\n'), body: lines.slice(index).join('\n') };
+  }
+
+  /**
+   * Inserts text into the composer at the caret, keeping the 256-char limit.
+   */
+  function insertComposerText(value) {
+    if (!dom.form || dom.form.hidden || !dom.text) {
+      return;
+    }
+    var text = dom.text.value;
+    var start = typeof dom.text.selectionStart === 'number' ? dom.text.selectionStart : text.length;
+    var end = typeof dom.text.selectionEnd === 'number' ? dom.text.selectionEnd : text.length;
+    var inserted = String(value);
+    var next = text.slice(0, start) + inserted + text.slice(end);
+    var codePoints = Array.from(next);
+    if (codePoints.length > MAX_LENGTH) {
+      next = codePoints.slice(0, MAX_LENGTH).join('');
+      start = Math.min(start, next.length);
+    }
+    dom.text.value = next;
+    var caret = Math.min(start + inserted.length, next.length);
+    try {
+      dom.text.setSelectionRange(caret, caret);
+    } catch (error) {}
+    dom.text.focus();
+    autosize();
+    updateCount();
+  }
+
+  function quoteTextFor(record) {
+    var text = normalizeMessageText(record.text);
+    if (!text) {
+      return '';
+    }
+    return text.split('\n').map(function (line) {
+      return '> ' + line;
+    }).join('\n') + '\n';
+  }
+
+  function quotedAuthor(quoteText) {
+    var entry = state.quotedIndex[quoteText];
+    return entry && entry.name ? entry.name : '';
+  }
+
+  function findQuotedElement(quoteText) {
+    var entry = state.quotedIndex[quoteText];
+    if (entry && entry.element && entry.element.isConnected) {
+      return entry.element;
+    }
+    var ids = Object.keys(state.elements);
+    for (var i = 0; i < ids.length; i += 1) {
+      var element = state.elements[ids[i]];
+      if (element.getAttribute('data-text') === quoteText) {
+        return element;
+      }
+    }
+    return null;
+  }
+
+  function scrollToQuoted(quoteText) {
+    var target = findQuotedElement(quoteText);
+    if (!target) {
+      return;
+    }
+    var container = dom.messages;
+    var targetRect = target.getBoundingClientRect();
+    var containerRect = container.getBoundingClientRect();
+    container.scrollTop += targetRect.top - containerRect.top
+      - (container.clientHeight - targetRect.height) / 2;
+    target.classList.remove('chat-message-highlight');
+    void target.offsetWidth;
+    target.classList.add('chat-message-highlight');
+    window.setTimeout(function () {
+      target.classList.remove('chat-message-highlight');
+    }, 2000);
+  }
+
+  function appendQuoteBlock(body, quoteText) {
+    var quote = document.createElement('div');
+    quote.className = 'chat-quote';
+    quote.setAttribute('data-quote', quoteText);
+    quote.title = 'Go to quoted message';
+
+    var author = document.createElement('div');
+    author.className = 'chat-quote-author';
+    author.textContent = (quotedAuthor(quoteText) || 'quoted message') + ':';
+
+    var content = document.createElement('div');
+    content.className = 'chat-quote-text';
+    content.textContent = quoteText;
+
+    quote.appendChild(author);
+    quote.appendChild(content);
+    body.appendChild(quote);
+  }
+
   function fillMessageBody(element, record) {
     var body = element.querySelector('.chat-message-body');
     if (!body) {
@@ -143,9 +260,14 @@
     element.classList.remove('tombstone');
     body.style.color = messageColor(record.name);
     body.textContent = '';
-    var text = String(record.text == null ? '' : record.text)
-      .replace(/\n[ \t]*(?:\n[ \t]*)+/g, '\n\n');
-    body.appendChild(parseLinks(text));
+    var text = normalizeMessageText(record.text);
+    var parts = splitQuote(text);
+    if (parts.quote !== '') {
+      appendQuoteBlock(body, parts.quote);
+    }
+    if (parts.body !== '') {
+      body.appendChild(parseLinks(parts.body));
+    }
   }
 
   /**
@@ -155,6 +277,8 @@
     var element = document.createElement('div');
     element.className = 'chat-message';
     element.setAttribute('data-id', String(record.id));
+    element.setAttribute('data-name', record.name ? String(record.name) : 'anonymous');
+    element.setAttribute('data-text', normalizeMessageText(record.text));
 
     var head = document.createElement('div');
     head.className = 'chat-message-head';
@@ -219,6 +343,14 @@
     var element = renderMessage(record);
     state.elements[id] = element;
     insertMessageOrdered(element, id);
+    var quotedText = normalizeMessageText(record.text);
+    if (quotedText !== '' && !record.deleted && !state.quotedIndex[quotedText]) {
+      state.quotedIndex[quotedText] = {
+        id: id,
+        name: element.getAttribute('data-name') || 'anonymous',
+        element: element
+      };
+    }
     return true;
   }
 
@@ -262,6 +394,7 @@
 
   function resetFeed() {
     state.elements = Object.create(null);
+    state.quotedIndex = Object.create(null);
     state.afterId = 0;
     dom.messages.textContent = '';
     hideNewPill();
@@ -637,6 +770,33 @@
     dom.text.addEventListener('input', function () {
       autosize();
       updateCount();
+    });
+
+    dom.messages.addEventListener('click', function (event) {
+      var quote = event.target.closest('.chat-quote');
+      if (quote) {
+        event.preventDefault();
+        scrollToQuoted(quote.getAttribute('data-quote') || '');
+        return;
+      }
+      if (event.target.closest('a')) {
+        return;
+      }
+      var message = event.target.closest('.chat-message');
+      if (!message) {
+        return;
+      }
+      if (event.target.closest('.chat-message-name')) {
+        insertComposerText((message.getAttribute('data-name') || 'anonymous') + ', ');
+        return;
+      }
+      if (!event.target.closest('.chat-message-body') || message.classList.contains('tombstone')) {
+        return;
+      }
+      var quoteText = quoteTextFor({ text: message.getAttribute('data-text') });
+      if (quoteText) {
+        insertComposerText(quoteText);
+      }
     });
 
     if (dom.newButton) {

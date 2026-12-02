@@ -20,7 +20,6 @@ public_html/                 nginx document root
   recordings.php             301 redirect for old /recordings links
   admin.php                  admin UI (URL: /admin, no navigation link)
   includes/header.php        shared head, nav, and <main> opening
-  includes/footer.php        shared footer, player init, viewer polling
   assets/vendor/             local Bootstrap, video.js
   const.php                  branding defaults and HLS URL
   stats.php                  viewer counter (hls-view-counter or fallback)
@@ -58,6 +57,8 @@ make down   # stop containers
 make logs   # follow logs
 make sh     # shell in the PHP container
 make record-cut  # force-save current fragment (local host only)
+make stream-stop   # stop stream/recorder and remove HLS (offline test)
+make stream-start  # start stream/recorder again
 make admin-init  # create site-config.php and local write access
 make help   # list targets
 ```
@@ -92,7 +93,7 @@ make record-cut
 
 `make record-cut` runs `docker compose exec -T recorder /usr/local/bin/record-cut`. There is **no HTTP endpoint**: nginx returns `404` for `/record/...`. The manual command is not reachable from the web.
 
-- Files are written to `rec/` and appear in the Recordings offcanvas and at `/rec/<file>`.
+- Files are written to `rec/` and appear in the Recordings offcanvas and at `/rec/<file>`; the offcanvas link is the real file URL, while a normal click switches the player. When HLS is absent, the page shows `Stream is offline` and can switch to the latest recording.
 - Names use second resolution (`test-YYYY-MM-DD-HH-MM-SS.mp4`) and the host timezone; the archive list also accepts the older minute form.
 - Automatic rotation uses `ffmpeg -re -t 3600`; the recorder saves the fragment and immediately starts the next one.
 - `RECORD_INTERVAL` is in seconds and defaults to `3600`.
@@ -103,7 +104,7 @@ make record-cut
 |---|---|
 | `/` | `public_html/index.php` |
 | `/recordings` | 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
-| `/admin` | nginx rewrite to `public_html/admin.php`; login, branding, recording deletion (direct link only) |
+| `/admin` | nginx rewrite to `public_html/admin.php`; login and client-side tabs Branding / Recordings / Chat (direct link only) |
 | `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
@@ -113,4 +114,4 @@ make record-cut
 - Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `public_html/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` and `footerText` stay plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `public_html/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).

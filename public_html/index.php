@@ -39,13 +39,21 @@ include __DIR__.'/includes/header.php';
                         <div class="live-layout<?php echo $const['chatEnabled'] ? '' : ' live-layout-no-chat'; ?>">
                                 <div class="live-video">
                                         <div class="video-frame">
-                                                <video-js id="vid1" class="vjs-default-skin vjs-fill" controls autoplay muted playsinline>
+                                                <video-js id="vid1" class="vjs-default-skin vjs-fill" controls<?php echo $viewingRecording ? ' autoplay' : ''; ?> muted playsinline>
 <?php if ($viewingRecording): ?>
                                                         <source src="/rec/<?php echo htmlspecialchars(rawurlencode($initialFile), ENT_QUOTES, 'UTF-8')?>" type="video/mp4">
 <?php else: ?>
                                                         <source src="<?php echo $const['hlsUrl']?>" type="application/x-mpegURL">
 <?php endif; ?>
                                                 </video-js>
+                                                <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
+                                                <div id="offline-panel" class="offline-panel" hidden>
+                                                        <div class="offline-title">Stream is offline</div>
+                                                        <div class="offline-note">The live stream has not started yet.</div>
+<?php if (!empty($files)): $latest = $files[0]; ?>
+                                                        <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
+<?php endif; ?>
+                                                </div>
                                         </div>
                                 </div>
 <?php if ($const['chatEnabled']): ?>
@@ -68,7 +76,6 @@ include __DIR__.'/includes/header.php';
                                 </div>
 <?php endif; ?>
                         </div>
-                        <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
 
 <div class="offcanvas offcanvas-end recordings-panel" tabindex="-1" id="recordingsPanel" aria-labelledby="recordingsPanelLabel">
         <div class="offcanvas-header">
@@ -81,7 +88,7 @@ include __DIR__.'/includes/header.php';
 <?php else: ?>
                 <div class="recording-links">
 <?php foreach ($files as $f): ?>
-                        <a class="recording-link<?php echo $f === $initialFile ? ' active' : ''?>" data-file="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?>" href="/?file=<?php echo rawurlencode($f)?>"><?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?></a>
+                        <a class="recording-link<?php echo $f === $initialFile ? ' active' : ''?>" data-file="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?>" href="/rec/<?php echo htmlspecialchars(rawurlencode($f), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($f, ENT_QUOTES, 'UTF-8')?>"><?php echo htmlspecialchars(formatName($f), ENT_QUOTES, 'UTF-8')?></a>
 <?php endforeach; ?>
                 </div>
 <?php endif; ?>
@@ -98,4 +105,42 @@ window.streamLive = {
 window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
 <script src="/assets/js/chat.js"></script>
-<?php include __DIR__.'/includes/footer.php'; ?>
+                </main>
+        </div>
+
+<script>
+const player = document.getElementById('vid1') ? videojs('vid1') : null;
+const liveStatsUrl = '/stats.php?live=1';
+
+<?php if ($viewingRecording): ?>
+if (player) {
+        player.ready(function () {
+                player.muted(true);
+                var playPromise = player.play();
+                if (playPromise && playPromise.catch) {
+                        playPromise.catch(function () {});
+                }
+        });
+}
+<?php endif; ?>
+
+setInterval(updateNumViewers, 10000);
+updateNumViewers();
+function updateNumViewers() {
+        if (document.body.getAttribute('data-viewing') === 'recording') {
+                return;
+        }
+        fetch(liveStatsUrl).then(response => response.json()).then(response => {
+                var liveLink = document.getElementById('nav-live');
+                if (!liveLink) {
+                        return;
+                }
+                var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
+                liveLink.textContent = 'Live (' + count + ')';
+        }).catch(function () {});
+}
+</script>
+<script src="/assets/js/live.js"></script>
+
+</body>
+</html>
