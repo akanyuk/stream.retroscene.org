@@ -74,8 +74,8 @@ include __DIR__.'/includes/header.php';
                                                 <div id="offline-panel" class="offline-panel" hidden>
                                                         <div id="offline-intro">
                                                                 <div class="offline-title">Stream is offline</div>
-                                                                <div class="offline-note">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES, 'UTF-8'); ?> while you wait.</div>
-                                                                <button id="offline-play" class="btn btn-primary" type="button">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES, 'UTF-8'); ?></button>
+                                                                <div class="offline-note">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> while you wait.</div>
+                                                                <button id="offline-play" class="btn btn-primary" type="button">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></button>
 <?php if (!empty($files)): $latest = $files[0]; ?>
                                                                 <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
 <?php endif; ?>
@@ -91,7 +91,7 @@ include __DIR__.'/includes/header.php';
                                                         </div>
                                                         <div id="offline-game" hidden>
                                                                 <button id="offline-game-close" type="button">× Close game</button>
-                                                                <iframe id="offline-game-frame" data-src="/game/" title="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES, 'UTF-8'); ?>"></iframe>
+                                                                <iframe id="offline-game-frame" data-src="/game/" title="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></iframe>
                                                         </div>
                                                         <div id="offline-live" class="offline-live" hidden>
                                                                 <span>Stream is live</span>
