@@ -165,10 +165,17 @@ main.inner.cover {
 }
 
 .rec-label {
-  padding-top: .35rem;
+  position: absolute;
+  top: .5rem;
+  right: .5rem;
+  z-index: 2;
+  padding: .15rem .5rem;
   font-size: 1rem;
-  color: rgba(255, 255, 255, .65);
+  color: #fff;
   text-align: left;
+  background-color: #198754;
+  border-radius: 2px;
+  pointer-events: none;
 }
 
 .rec-label:not([hidden]) {

@@ -46,6 +46,7 @@ include __DIR__.'/includes/header.php';
                                                         <source src="<?php echo $const['hlsUrl']?>" type="application/x-mpegURL">
 <?php endif; ?>
                                                 </video-js>
+                                                <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
                                         </div>
                                 </div>
 <?php if ($const['chatEnabled']): ?>
@@ -68,7 +69,6 @@ include __DIR__.'/includes/header.php';
                                 </div>
 <?php endif; ?>
                         </div>
-                        <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
 
 <div class="offcanvas offcanvas-end recordings-panel" tabindex="-1" id="recordingsPanel" aria-labelledby="recordingsPanelLabel">
         <div class="offcanvas-header">

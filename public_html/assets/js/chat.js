@@ -235,7 +235,7 @@
 
     var author = document.createElement('div');
     author.className = 'chat-quote-author';
-    author.textContent = quotedAuthor(quoteText) || 'quoted message';
+    author.textContent = (quotedAuthor(quoteText) || 'quoted message') + ':';
 
     var content = document.createElement('div');
     content.className = 'chat-quote-text';
