@@ -128,6 +128,11 @@
       offlineLive.hidden = true;
     }
     offlineGame.hidden = false;
+    // Reopening must hand keyboard control back to the game at once; the load
+    // listener above only fires on the first navigation.
+    try {
+      offlineGameFrame.contentWindow.focus();
+    } catch (error) {}
   }
 
   function closeGame() {

@@ -12,9 +12,18 @@ SRV=$!
 for _ in $(seq 1 100); do curl -fsS "$BASE/" >/dev/null 2>&1 && break; sleep 0.05; done
 curl -fsS "$BASE/" | grep -q 'id="offline-play"'
 curl -fsS "$BASE/" | grep -q 'id="offline-game-frame"'
-curl -fsS "$BASE/" | grep -q 'data-src="/game/"'
+curl -fsS "$BASE/" | grep -q 'id="offline-game-close"'
+curl -fsS "$BASE/" | grep -q 'id="offline-live"'
+curl -fsS "$BASE/" | grep -q 'id="offline-user"'
+IFRAME_TAG="$(curl -fsS "$BASE/" | grep 'id="offline-game-frame"')"
+printf '%s' "$IFRAME_TAG" | grep -q 'data-src="/game/"'
+if printf '%s' "$IFRAME_TAG" | grep -Eq '[[:space:]]src="'; then
+  echo "lazy iframe must not carry a src attribute" >&2
+  exit 1
+fi
 timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir="$TMP/profile" --window-size=1280,720 --virtual-time-budget=3000 --dump-dom "$BASE/" >"$TMP/dom.html" 2>"$TMP/chrome.log"
 grep -q 'id="offline-play"' "$TMP/dom.html"
 grep -q 'id="offline-game-frame"' "$TMP/dom.html"
 node --check "$ROOT/public_html/assets/js/live.js"
 echo "ok - offline invitation and iframe hooks are present"
+exit 0
