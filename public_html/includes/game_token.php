@@ -17,7 +17,11 @@ const GAME_STARTS_PER_HOUR = 60;
 const GAME_SUBMITS_PER_MINUTE = 20;
 
 /**
- * Reads the HMAC key from <dir>/secret, creating it when missing.
+ * Reads the HMAC key from <dir>/secret, publishing it atomically when missing.
+ *
+ * The key is first written to an owner-only temporary file in $dir and then
+ * linked to <dir>/secret, which fails instead of replacing a key that another
+ * request published in the meantime. The temporary file is always removed.
  *
  * Returns the 64-character hex key, or null when it cannot be read or
  * written.
@@ -28,15 +32,11 @@ function gameTokenSecret(string $dir): ?string {
     }
     $path = $dir . '/secret';
     if (!file_exists($path)) {
-        try {
-            $secret = bin2hex(random_bytes(32));
-        } catch (Throwable $e) {
-            return null;
+        $published = gameTokenPublishSecret($dir, $path);
+        if ($published !== null) {
+            return $published;
         }
-        if (@file_put_contents($path, $secret, LOCK_EX) === false) {
-            return null;
-        }
-        @chmod($path, 0600);
+        // Another request won the race (or publishing failed): read its key.
     }
     $raw = @file_get_contents($path);
     if (!is_string($raw)) {
@@ -44,6 +44,32 @@ function gameTokenSecret(string $dir): ?string {
     }
     $secret = trim($raw);
     return preg_match('/^[0-9a-f]{64}$/', $secret) === 1 ? $secret : null;
+}
+
+/**
+ * Writes a fresh key to a 0600 temporary file and links it to $path.
+ *
+ * Returns the key when this call published it, null when another request
+ * already did or the file could not be published. The temporary file is
+ * removed in every case.
+ */
+function gameTokenPublishSecret(string $dir, string $path): ?string {
+    try {
+        $secret = bin2hex(random_bytes(32));
+    } catch (Throwable $e) {
+        return null;
+    }
+    $tmp = @tempnam($dir, 'secret');
+    if ($tmp === false) {
+        return null;
+    }
+    $written = @file_put_contents($tmp, $secret) === strlen($secret);
+    if ($written) {
+        @chmod($tmp, 0600);
+    }
+    $linked = $written && @link($tmp, $path);
+    @unlink($tmp);
+    return $linked ? $secret : null;
 }
 
 /**

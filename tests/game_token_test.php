@@ -19,6 +19,9 @@ register_shutdown_function(function () use ($dir): void {
 
 $secret = gameTokenSecret($dir);
 assert_same('secret is 64 hex characters', 1, preg_match('/^[0-9a-f]{64}$/', (string)$secret));
+$again = gameTokenSecret($dir);
+assert_same('secret is stable across calls', $secret, $again);
+assert_same('secret has no left-over temporary files', 1, count(glob($dir . '/secret*')));
 $token = gameTokenIssue($dir, 7, 1000);
 assert_same('token is issued', true, is_string($token) && $token !== '');
 $claims = gameTokenVerify($token, $secret, 7, 1000);
