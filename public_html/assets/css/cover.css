@@ -442,6 +442,15 @@ main.inner.cover {
   color: rgba(255, 255, 255, .45);
 }
 
+.chat-message-system {
+  padding: .2rem .4rem;
+  background: rgba(255, 209, 102, .08);
+  border-left: 3px solid #ffd166;
+  border-radius: 2px;
+}
+.chat-message-system .chat-message-name { color: #ffd166; }
+.chat-message-system .chat-message-time { color: rgba(255, 209, 102, .7); }
+
 @media (max-width: 991.98px) {
   .live-layout {
     flex-direction: column;
