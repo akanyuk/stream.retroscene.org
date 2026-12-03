@@ -33,6 +33,7 @@ const HIT_H = 8;
 const BG = '#000000';
 const SILHOUETTE = '#0b1020';
 const BOARD_BORDER = '#3a3a3a';
+const DATE_COLOR = '#D700D7';
 const PAVEMENT = {
   base: '#555555',
   light: '#666666',
@@ -983,20 +984,31 @@ function drawDead(g) {
   text(g, 'L LEADERBOARD', W / 2, 168, 1, COLORS.white, { align: 'center' });
 }
 
+function drawTab(g, label, cx, active) {
+  if (!active) {
+    text(g, label, cx, 14, 1, COLORS.white, { align: 'center' });
+    return;
+  }
+  const w = textWidth(label, 1);
+  g.fillStyle = COLORS.brightYellow;
+  g.fillRect(Math.round(cx - w / 2 - 3), 10, w + 6, 12);
+  text(g, label, cx, 14, 1, COLORS.black, { align: 'center', shadow: false });
+}
+
 function drawBoard(g) {
   dim(g, 0.72);
   drawPanel(g, 4, 4, W - 8, H - 8);
 
-  const todayColor = board.tab === 'today' ? COLORS.brightYellow : COLORS.white;
-  const allColor = board.tab === 'alltime' ? COLORS.brightYellow : COLORS.white;
-  text(g, 'TODAY', 88, 14, 1, todayColor, { align: 'center' });
-  text(g, 'ALL TIME', 220, 14, 1, allColor, { align: 'center' });
+  drawTab(g, 'TODAY', 88, board.tab === 'today');
+  drawTab(g, 'ALL TIME', 220, board.tab === 'alltime');
 
   if (board.tab === 'today' && board.today.date) {
-    text(g, board.today.date, W / 2, 30, 1, COLORS.white, { align: 'center' });
+    text(g, board.today.date, W / 2, 30, 1, DATE_COLOR, { align: 'center' });
   }
 
   const rows = boardRows();
+  const mine = board.me && board.me[board.tab] ? board.me[board.tab] : null;
+  const myRank = mine && isFinite(Number(mine.rank)) ? Number(mine.rank) : null;
   if (board.offline) {
     text(g, 'SCORES UNAVAILABLE', W / 2, 88, 1, COLORS.yellow, { align: 'center' });
   } else if (!board.loaded) {
@@ -1006,13 +1018,14 @@ function drawBoard(g) {
   } else {
     rows.slice(0, 10).forEach((row, i) => {
       const y = 48 + i * 12;
-      const color = i === 0 ? COLORS.brightYellow : COLORS.brightWhite;
-      text(g, '#' + (i + 1), 16, y, 1, COLORS.white);
+      const isMe = myRank !== null && myRank === i + 1;
+      const color = isMe ? COLORS.brightYellow : COLORS.brightWhite;
+      text(g, '#' + (i + 1), 16, y, 1, isMe ? COLORS.brightYellow : COLORS.white);
       text(g, shorten(row.name, 14), 44, y, 1, color);
       text(g, String(row.score), W - 24, y, 1, color, { align: 'right' });
     });
   }
-  text(g, 'TAB - SWITCH   ESC - BACK', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
+  text(g, 'TAB - SWITCH   ESC - BACK', W / 2, H - 14, 1, COLORS.white, { align: 'center' });
 }
 
 function drawPaused(g) {
