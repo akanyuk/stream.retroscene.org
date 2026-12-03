@@ -1187,6 +1187,11 @@ window.addEventListener('keydown', (e) => {
 
 canvas.addEventListener('pointerdown', (e) => {
   e.preventDefault();
+  // The page around the iframe (e.g. the chat composer) can hold the keyboard
+  // focus; preventDefault above keeps the click from focusing this document on
+  // its own, so take it back explicitly. Otherwise L/M/Esc stay dead until the
+  // game is reopened.
+  window.focus();
   if (game.mode === 'board') {
     const rect = canvas.getBoundingClientRect();
     if (rect.width > 0 && rect.height > 0) {
