@@ -302,21 +302,44 @@ function makeBlimp(frame) {
   g.fillStyle = COLORS.black;
   g.fillRect(cx - 6, cy + 12, 12, 1);
 
-  // Propeller: a side-view disc. The blade projects as a vertical bar that
-  // shortens as it turns toward the viewer; two blades keep it symmetric.
-  const px = Math.round(cx + rx + 2);
-  const len = [6, 5, 3, 1, 3, 5][frame];
-  g.fillStyle = COLORS.brightCyan;
-  for (let y = -len; y <= len; y++) g.fillRect(px, cy + y, 2, 1);
-  g.fillStyle = COLORS.brightWhite;
-  g.fillRect(px, cy - len, 2, 1);
-  g.fillRect(px, cy + len, 2, 1);
-  g.fillRect(px, cy, 2, 1);
-  // Dithered blur of the swept disc edge; the dash offset shifts per frame.
-  g.fillStyle = COLORS.cyan;
-  for (let y = -6; y <= 6; y++) {
-    if ((y + frame) % 2 === 0) g.fillRect(px + 2, cy + y, 1, 1);
+  // Propeller: a side-view spinning disc. The silhouette is a steady dithered
+  // ellipse with two white blade streaks that sweep half a turn per cycle.
+  const px = Math.round(cx + rx + 4);
+  const discRx = 4;
+  const discRy = 6;
+  const insideDisc = (x, y) => {
+    return Math.pow((x - px) / discRx, 2) + Math.pow((y - cy) / discRy, 2) <= 1;
+  };
+  const onRim = (x, y) => {
+    return insideDisc(x, y) && (
+      !insideDisc(x + 1, y) || !insideDisc(x - 1, y) ||
+      !insideDisc(x, y + 1) || !insideDisc(x, y - 1)
+    );
+  };
+  for (let y = cy - discRy; y <= cy + discRy; y++) {
+    for (let x = px - discRx; x <= px + discRx; x++) {
+      if (!insideDisc(x, y)) continue;
+      if (onRim(x, y)) {
+        g.fillStyle = COLORS.brightCyan;
+        g.fillRect(x, y, 1, 1);
+      } else if (((x - px) + (y - cy) + frame) & 1) {
+        g.fillStyle = COLORS.cyan;
+        g.fillRect(x, y, 1, 1);
+      }
+    }
   }
+  const angle = (frame / PROP_FRAMES) * Math.PI;
+  const bladeX = Math.sin(angle);
+  const bladeY = Math.cos(angle);
+  g.fillStyle = COLORS.brightWhite;
+  for (const dir of [1, -1]) {
+    for (let t = 0.2; t <= 1.001; t += 0.09) {
+      const x = Math.round(px + dir * discRx * bladeX * t);
+      const y = Math.round(cy - dir * discRy * bladeY * t);
+      g.fillRect(x, y, 1, 1);
+    }
+  }
+  g.fillRect(px - 1, cy - 1, 2, 2);
 
   return cv;
 }
