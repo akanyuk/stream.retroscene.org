@@ -62,7 +62,7 @@ if ($icon !== '') {
                                         <?php if ($iconSrc !== ''): ?><?php if ($iconHref !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></a><?php else: ?><span class="masthead-events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></span><?php endif; ?><?php endif; ?><?php echo $const['header']?>
                                 </h3>
                                 <nav class="nav nav-masthead">
-                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/"><?php echo $viewingRecording ? 'Live' : 'Live (0)'; ?></a>
+                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/">Live</a>
                                         <a id="nav-recordings" class="nav-link<?php echo $viewingRecording ? ' active' : ''?>" href="#recordingsPanel" data-bs-toggle="offcanvas" data-bs-target="#recordingsPanel" aria-controls="recordingsPanel" role="button">Recordings</a>
                                         <a class="nav-link nav-link-hls" href="<?php echo $const['hlsUrl']?>">[hls]</a>
                                 </nav>

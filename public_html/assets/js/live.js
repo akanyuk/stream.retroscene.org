@@ -69,7 +69,7 @@
       label.textContent = recording && link ? 'Playing: ' + link.getAttribute('data-title') : '';
     }
     if (navLive) {
-      navLive.textContent = recording ? 'Live' : 'Live (0)';
+      navLive.textContent = 'Live';
     }
   }
 

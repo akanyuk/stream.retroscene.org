@@ -193,12 +193,14 @@ function updateNumViewers() {
                 return;
         }
         if (!window.streamIsOnline) {
-                liveLink.textContent = 'Live (0)';
+                liveLink.textContent = 'Live';
                 return;
         }
         fetch(liveStatsUrl).then(response => response.json()).then(response => {
-                var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
-                liveLink.textContent = 'Live (' + count + ')';
+                var count = response.streams && response.streams.main != undefined
+                        ? Number(response.streams.main)
+                        : 0;
+                liveLink.textContent = count > 0 ? 'Live (' + count + ')' : 'Live';
         }).catch(function () {});
 }
 </script>
