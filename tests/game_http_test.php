@@ -24,17 +24,29 @@ assert_same('name rejects invalid UTF-8', null, gameCleanName("bad\xC3\x28utf8")
 assert_same('name truncates with ellipsis', 'Ada…', gameCleanName('Ada Lovelace', 4));
 assert_same('name truncates multibyte characters by count', '🙂…', gameCleanName('🙂🙂🙂', 2));
 assert_same('system author has no trophy', 'ZEPPELIN RUN', gameSystemAuthor('ZEPPELIN RUN'));
-assert_same('both-board entry text', '🏆 Vasya entered the TOP 10! TODAY #3 · ALL TIME #7 — 120', gameAnnouncementText('Vasya', 120, [
-    'today' => ['rank' => 3, 'entered' => true, 'first' => false],
-    'alltime' => ['rank' => 7, 'entered' => true, 'first' => false],
+assert_same('both-board improvement announces', '🏆 Vasya set a new record! TODAY #3 · ALL TIME #7 — 120', gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 3, 'improved' => true],
+    'alltime' => ['rank' => 7, 'improved' => true],
 ]));
-assert_same('first place wins over entry wording', '🏆 Vasya took #1 on TODAY! — 120', gameAnnouncementText('Vasya', 120, [
-    'today' => ['rank' => 1, 'entered' => true, 'first' => true],
-    'alltime' => ['rank' => 4, 'entered' => false, 'first' => false],
+assert_same('today-only improvement announces', '🏆 Vasya set a new TODAY record at #1 — 120', gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 1, 'improved' => true],
+    'alltime' => ['rank' => 4, 'improved' => false],
 ]));
-assert_same('improvement inside top 10 is silent', null, gameAnnouncementText('Vasya', 120, [
-    'today' => ['rank' => 3, 'entered' => false, 'first' => false],
-    'alltime' => ['rank' => null, 'entered' => false, 'first' => false],
+assert_same('all-time improvement outside top 10 announces without rank', '🏆 Vasya set a new ALL TIME record — 120', gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => null, 'improved' => false],
+    'alltime' => ['rank' => null, 'improved' => true],
+]));
+assert_same('non-improving run is silent', null, gameAnnouncementText('Vasya', 120, [
+    'today' => ['rank' => 3, 'improved' => false],
+    'alltime' => ['rank' => 7, 'improved' => false],
+]));
+assert_same('first place announcement is gold', 'gold', gameAnnouncementTone([
+    'today' => ['rank' => 1, 'improved' => true],
+    'alltime' => ['rank' => 7, 'improved' => true],
+]));
+assert_same('lower place announcement is silver', 'silver', gameAnnouncementTone([
+    'today' => ['rank' => 3, 'improved' => true],
+    'alltime' => ['rank' => 7, 'improved' => true],
 ]));
 assert_same('public board strips uid', [['name' => 'Ada', 'score' => 20, 'ts' => 1000]], gamePublicBoard([
     ['uid' => 7, 'name' => 'Ada', 'score' => 20, 'ts' => 1000],

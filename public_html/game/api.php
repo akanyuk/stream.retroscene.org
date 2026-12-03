@@ -263,6 +263,7 @@ if ($action === 'finish') {
                 'posted' => $now,
                 'deleted' => false,
                 'system' => true,
+                'accent' => gameAnnouncementTone($result),
             ), $now);
         } catch (Throwable $e) {
             // A lost announcement never loses the saved score.

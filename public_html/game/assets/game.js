@@ -823,7 +823,6 @@ function drawHUD(g) {
       : game.best;
     text(g, 'BEST ' + best, 6, 6, 1, COLORS.white);
   }
-  if (muted) text(g, 'M OFF', W - 6, 6, 1, COLORS.brightYellow, { align: 'right' });
   if (game.hintT > 0 && game.mode === 'play') {
     if (Math.floor(game.elapsed * 4) % 2 === 0) {
       text(g, 'SPACE / CLICK TO FLAP', W / 2, H - GROUND_H - 26, 1, COLORS.brightYellow, { align: 'center' });
@@ -901,7 +900,20 @@ function drawMenu(g) {
     });
   }
 
-  text(g, 'L LEADERBOARD   M SOUND   ESC PAUSE', W / 2, H - 10, 1, COLORS.white, { align: 'center' });
+  drawMenuFooter(g);
+}
+
+function drawMenuFooter(g) {
+  const state = muted ? 'OFF' : 'ON';
+  const before = 'L LEADERBOARD   M SOUND ';
+  const after = '   ESC PAUSE';
+  let x = Math.round((W - textWidth(before + state + after, 1)) / 2);
+  const y = H - 10;
+  text(g, before, x, y, 1, COLORS.white);
+  x += textWidth(before, 1) + 1;
+  text(g, state, x, y, 1, COLORS.brightYellow);
+  x += textWidth(state, 1) + 1;
+  text(g, after, x, y, 1, COLORS.white);
 }
 
 function shorten(name, max) {
@@ -1121,7 +1133,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (key === 'l') {
+  if (e.code === 'KeyL' || key === 'l') {
     if (game.mode === 'menu' || game.mode === 'dead') {
       game.prevMode = game.mode;
       game.mode = 'board';
@@ -1134,10 +1146,9 @@ window.addEventListener('keydown', (e) => {
     return;
   }
 
-  if (key === 'm') {
+  if (e.code === 'KeyM' || key === 'm') {
     muted = !muted;
     store.set('zr_mute', muted ? '1' : '0');
-    toast(muted ? 'SOUND OFF' : 'SOUND ON');
   }
 });
 
