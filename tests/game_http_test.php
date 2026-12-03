@@ -23,7 +23,7 @@ assert_same('name strips controls and trims', 'Ada Lovelace', gameCleanName(" Ad
 assert_same('name rejects invalid UTF-8', null, gameCleanName("bad\xC3\x28utf8"));
 assert_same('name truncates with ellipsis', 'Ada…', gameCleanName('Ada Lovelace', 4));
 assert_same('name truncates multibyte characters by count', '🙂…', gameCleanName('🙂🙂🙂', 2));
-assert_same('system author has the trophy', '🏆 ZEPPELIN RUN', gameSystemAuthor('ZEPPELIN RUN'));
+assert_same('system author has no trophy', 'ZEPPELIN RUN', gameSystemAuthor('ZEPPELIN RUN'));
 assert_same('both-board entry text', '🏆 Vasya entered the TOP 10! TODAY #3 · ALL TIME #7 — 120', gameAnnouncementText('Vasya', 120, [
     'today' => ['rank' => 3, 'entered' => true, 'first' => false],
     'alltime' => ['rank' => 7, 'entered' => true, 'first' => false],

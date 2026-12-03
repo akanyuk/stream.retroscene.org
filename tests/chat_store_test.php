@@ -140,7 +140,7 @@ assert_same('read epoch is hex', 1, preg_match('/^[0-9a-f]{32}$/', $read['epoch'
 
 $system = chatStoreAppend($dir, [
     'uid' => 0,
-    'name' => '🏆 ZEPPELIN RUN',
+    'name' => 'ZEPPELIN RUN',
     'text' => '🏆 Ada entered the TOP 10! TODAY #1 — 20',
     'posted' => 1002,
     'system' => true,
