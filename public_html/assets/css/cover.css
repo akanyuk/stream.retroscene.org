@@ -538,6 +538,12 @@ main.inner.cover {
 }
 .chat-message-system-silver .chat-message-name { color: #d7d9e0; }
 .chat-message-system-silver .chat-message-time { color: rgba(215, 217, 224, .7); }
+.chat-message-system-silver .chat-trophy {
+  filter: grayscale(1) brightness(1.35);
+}
+.chat-trophy {
+  display: inline-block;
+}
 
 @media (max-width: 991.98px) {
   .live-layout {

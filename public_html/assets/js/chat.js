@@ -290,6 +290,21 @@
     body.style.color = record.system ? systemColor : messageColor(record.name);
     body.textContent = '';
     var text = normalizeMessageText(record.text);
+    if (record.system) {
+      // Keep the trophy in its own span so a silver announcement can tint it.
+      var rest = text;
+      if (rest.indexOf('🏆') === 0) {
+        var trophy = document.createElement('span');
+        trophy.className = 'chat-trophy';
+        trophy.textContent = '🏆';
+        body.appendChild(trophy);
+        rest = rest.slice(2);
+      }
+      if (rest !== '') {
+        body.appendChild(parseLinks(rest));
+      }
+      return;
+    }
     var parts = splitQuote(text);
     if (parts.quote !== '') {
       appendQuoteBlock(body, parts.quote);
