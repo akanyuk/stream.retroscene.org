@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Keyboard-input regression test for the offline game iframe.
 # Boots php -S, drives headless Chromium over CDP and checks that a click on
-# the canvas returns keyboard focus to the game after the parent page took it.
+# the canvas returns keyboard focus to the game after the parent page took it,
+# and that the 2 s post-crash pause rejects restarts.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 PORT="${GAME_INPUT_PORT:-8139}"
@@ -167,6 +168,16 @@ ok('a canvas click starts the run', (await ev(STATE)) === 'play');
 await press('Escape', 'Escape', 27);
 await sleep(150);
 ok('a canvas click returns keyboard focus to the game', (await ev(STATE)) === 'paused');
+
+await press('Escape', 'Escape', 27);
+ok('the resumed run crashes', await waitState('dead', 3000));
+await press('Space', ' ', 32);
+await sleep(250);
+ok('restart is blocked during the 2s pause', (await ev(STATE)) === 'dead');
+await sleep(2200);
+await press('Space', ' ', 32);
+await sleep(250);
+ok('restart works after the 2s pause', (await ev(STATE)) === 'play');
 
 ws.close();
 process.exit(failures ? 1 : 0);
