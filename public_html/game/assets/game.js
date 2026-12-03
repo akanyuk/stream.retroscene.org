@@ -26,7 +26,7 @@ const BLIMP_W = 48;
 const BLIMP_H = 32;
 const BLIMP_PX = 22;
 const BLIMP_PY = 16;
-const PROP_FPS = 14;        // propeller frames per second
+const PROP_FPS = 28;        // sprite updates/s; 30° per frame keeps 840°/s
 const PROP_FRAMES = 6;
 const PROP_SPIN_DOWN = 0.6; // s — the propeller winds down after a crash
 const HIT_W = 14;           // hitbox noticeably smaller than the sprite
@@ -303,11 +303,13 @@ function makeBlimp(frame) {
   g.fillRect(cx - 6, cy + 12, 12, 1);
 
   // Propeller: a side-view spinning disc. The silhouette is a steady dithered
-  // ellipse with two white blade streaks that sweep 60° per frame and reach
-  // one pixel past the rim.
-  const px = Math.round(cx + rx + 4);
+  // ellipse; four white blades at 90° step 30° per frame (840°/s at 28 fps,
+  // the same speed as the earlier 60°/14 fps pair without the 4-blade alias)
+  // and reach 1 px past the rim. The block sits 2 px left of the nose, so a
+  // black outline on its left keeps the blades off the white hull.
+  const px = Math.round(cx + rx + 2);
   const discRx = 3;
-  const discRy = 6;
+  const discRy = 5;
   const insideDisc = (x, y) => {
     return Math.pow((x - px) / discRx, 2) + Math.pow((y - cy) / discRy, 2) <= 1;
   };
@@ -317,31 +319,53 @@ function makeBlimp(frame) {
       !insideDisc(x, y + 1) || !insideDisc(x, y - 1)
     );
   };
+  const prop = document.createElement('canvas');
+  prop.width = BLIMP_W;
+  prop.height = BLIMP_H;
+  const pg = prop.getContext('2d');
   for (let y = cy - discRy; y <= cy + discRy; y++) {
     for (let x = px - discRx; x <= px + discRx; x++) {
       if (!insideDisc(x, y)) continue;
       if (onRim(x, y)) {
-        g.fillStyle = COLORS.brightCyan;
-        g.fillRect(x, y, 1, 1);
+        pg.fillStyle = COLORS.brightCyan;
+        pg.fillRect(x, y, 1, 1);
       } else if (((x - px) + (y - cy) + frame) & 1) {
-        g.fillStyle = COLORS.cyan;
+        pg.fillStyle = COLORS.cyan;
+        pg.fillRect(x, y, 1, 1);
+      }
+    }
+  }
+  const angle = (frame * Math.PI) / 6;
+  pg.fillStyle = COLORS.brightWhite;
+  for (const phase of [0, Math.PI / 2, Math.PI, (3 * Math.PI) / 2]) {
+    const a = angle + phase;
+    const bladeX = Math.sin(a);
+    const bladeY = Math.cos(a);
+    const bladeEnd = 1 + 1 / Math.hypot(discRx * bladeX, discRy * bladeY);
+    for (let t = 0.2; t <= bladeEnd + 1e-6; t += 0.09) {
+      const x = Math.round(px + discRx * bladeX * t);
+      const y = Math.round(cy - discRy * bladeY * t);
+      pg.fillRect(x, y, 1, 1);
+    }
+  }
+  pg.fillRect(px - 1, cy - 1, 2, 2);
+
+  // Black 1 px outline around the prop silhouette. It is only visible where
+  // the prop overlaps the hull; on the open sky it disappears into the
+  // background, and it also backs the dithered holes inside the disc.
+  const propData = pg.getImageData(0, 0, BLIMP_W, BLIMP_H).data;
+  const solid = (x, y) => x >= 0 && x < BLIMP_W && y >= 0 && y < BLIMP_H
+    && propData[(y * BLIMP_W + x) * 4 + 3] !== 0;
+  g.fillStyle = COLORS.black;
+  for (let y = 0; y < BLIMP_H; y++) {
+    for (let x = 0; x < BLIMP_W; x++) {
+      if (solid(x, y)) continue;
+      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) {
         g.fillRect(x, y, 1, 1);
       }
     }
   }
-  const angle = (frame * Math.PI) / 3;
-  const bladeX = Math.sin(angle);
-  const bladeY = Math.cos(angle);
-  const bladeEnd = 1 + 1 / Math.hypot(discRx * bladeX, discRy * bladeY);
-  g.fillStyle = COLORS.brightWhite;
-  for (const dir of [1, -1]) {
-    for (let t = 0.2; t <= bladeEnd + 1e-6; t += 0.09) {
-      const x = Math.round(px + dir * discRx * bladeX * t);
-      const y = Math.round(cy - dir * discRy * bladeY * t);
-      g.fillRect(x, y, 1, 1);
-    }
-  }
-  g.fillRect(px - 1, cy - 1, 2, 2);
+  g.drawImage(prop, 0, 0);
 
   return cv;
 }
