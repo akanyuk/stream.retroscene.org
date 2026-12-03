@@ -934,6 +934,7 @@ function drawMenuFooter(g) {
 }
 
 function shorten(name, max) {
+  // Transliterate first, then cut the visible Latin string.
   const s = translit(name);
   return s.length <= max ? s : s.slice(0, max - 1) + '.';
 }
@@ -991,7 +992,7 @@ function drawTab(g, label, cx, active) {
   }
   const w = textWidth(label, 1);
   g.fillStyle = COLORS.brightYellow;
-  g.fillRect(Math.round(cx - w / 2 - 3), 10, w + 6, 12);
+  g.fillRect(Math.round(cx - w / 2 - 3), 11, w + 6, 13);
   text(g, label, cx, 14, 1, COLORS.black, { align: 'center', shadow: false });
 }
 
