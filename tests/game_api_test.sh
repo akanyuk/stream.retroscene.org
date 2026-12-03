@@ -61,6 +61,14 @@ BOARDS="$(curl -fsS "$BASE/game/api.php?action=boards")"
 echo "$BOARDS" | grep -q 'Test Pilot'
 echo "ok - saved score appears on the board"
 
+MYBOARDS="$(curl -fsS "$BASE/game/api.php?action=boards" -H "Cookie: stream_chat=$COOKIE")"
+echo "$MYBOARDS" | grep -q '"me":{"today":{"score":120,"rank":1}'
+if echo "$MYBOARDS" | grep -q '"uid"'; then
+  echo "not ok - own board leaks uid"
+  exit 1
+fi
+echo "ok - signed-in player gets own best without uid"
+
 # Bash 5.3 does not run an EXIT trap when the script simply falls off the end;
 # exit explicitly so the server is always stopped.
 exit 0

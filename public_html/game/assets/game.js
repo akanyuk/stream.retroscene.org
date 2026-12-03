@@ -36,6 +36,7 @@ const BOARD_BORDER = '#3a3a3a';
 const PAVEMENT = {
   base: '#555555',
   light: '#666666',
+  dark: '#494949',
   grout: '#303030',
   top: '#8a8a8a',
 };
@@ -340,7 +341,6 @@ const canvas = document.getElementById('c');
 const ctx = canvas.getContext('2d', { alpha: false });
 ctx.imageSmoothingEnabled = false;
 const stage = document.getElementById('game-stage');
-const statusEl = document.getElementById('game-status');
 const diagEl = document.getElementById('diag');
 
 const game = {
@@ -477,24 +477,12 @@ function startGame() {
   sfx.ui();
 }
 
-function saveMessage(rankToday, rankAlltime, improved) {
-  const parts = [];
-  if (rankToday != null) parts.push('TODAY #' + rankToday);
-  if (rankAlltime != null) parts.push('ALL TIME #' + rankAlltime);
-  if (!improved) {
-    return parts.length ? 'BEST - ' + parts.join(' / ') : 'NOT IMPROVED';
-  }
-  return 'SAVED - ' + (parts.length ? parts.join(' / ') : 'NOT IN TOP 10');
-}
-
 function maybeSubmit(score) {
   if (score <= 0) return;
   if (!board.saving) {
-    toast('SCORES ARE READ-ONLY');
     return;
   }
   if (!window.GameBoard.isAuthed()) {
-    toast('LOG IN VIA EVENTS TO SAVE');
     return;
   }
   const tokenPromise = game.runTokenPromise || window.GameBoard.start();
@@ -506,18 +494,15 @@ function maybeSubmit(score) {
   }).then((result) => {
     if (!result) {
       game.saveState = 'error';
-      toast('COULD NOT SAVE');
       return;
     }
     game.rankToday = result.today;
     game.rankAlltime = result.alltime;
     const improved = result.improvedToday || result.improvedAlltime;
     game.saveState = improved ? 'saved' : 'best';
-    toast(saveMessage(result.today, result.alltime, improved));
     window.GameBoard.load();
   }).catch(() => {
     game.saveState = 'error';
-    toast('COULD NOT SAVE');
   });
 }
 
@@ -671,7 +656,7 @@ function updateDead(dt) {
 function updateMenu(dt) {
   game.worldScroll += SPEED_BASE * 0.55 * dt;
   game.elapsed += dt;
-  game.playerY = H / 2 - 8 + Math.sin(game.elapsed * 1.7) * 6;
+  game.playerY = H / 2 - 16 + Math.sin(game.elapsed * 1.7) * 6;
 }
 
 function updateParticles(dt) {
@@ -727,8 +712,9 @@ function drawBuilding(g, b) {
   const colTop = 0;
   const colBot = H - GROUND_H;
 
-  // Flat silhouettes in the old background colour.
-  g.fillStyle = SILHOUETTE;
+  // Obstacle buildings keep the previous bright Spectrum blue; the distant
+  // skyline stays a dark silhouette.
+  g.fillStyle = COLORS.brightBlue;
   g.fillRect(x, colTop, BUILDING_W, gapTop);
   g.fillRect(x, gapBot, BUILDING_W, colBot - gapBot);
 
@@ -755,7 +741,9 @@ function drawGround(g) {
   const y = H - GROUND_H;
   const tileW = 16;
   const tileH = 7;
-  const off = Math.floor(game.worldScroll) % 24;
+  const off = game.worldScroll;
+  const first = Math.floor(off / tileW) - 2;
+  const last = first + Math.ceil(W / tileW) + 4;
 
   // Dark grout under the pavement tiles.
   g.fillStyle = PAVEMENT.grout;
@@ -763,15 +751,20 @@ function drawGround(g) {
   g.fillStyle = PAVEMENT.top;
   g.fillRect(0, y, W, 1);
 
-  // Two offset rows of grey paving stones.
+  // Two offset rows of grey paving stones. Each tile's shade and missing
+  // spots are keyed to its world index, so they scroll without blinking.
   for (let row = 0; row < 2; row++) {
     const rowY = y + 1 + row * tileH;
     const rowOff = row ? tileW / 2 : 0;
-    for (let x = -tileW * 2; x < W + tileW; x += tileW) {
-      const px = Math.round(x - off + rowOff);
-      const shade = ((Math.floor((x + off) / tileW) + row) & 1)
-        ? PAVEMENT.light
-        : PAVEMENT.base;
+    for (let i = first; i <= last; i++) {
+      const r = hash2(i + 31, row + 9);
+      if (r < 0.1) {
+        continue; // random missing stone: leave the dark grout showing
+      }
+      const shade = r < 0.45
+        ? PAVEMENT.base
+        : (r < 0.8 ? PAVEMENT.light : PAVEMENT.dark);
+      const px = Math.round(i * tileW - off + rowOff);
       g.fillStyle = shade;
       g.fillRect(px + 1, rowY, tileW - 2, tileH - 1);
     }
@@ -824,11 +817,16 @@ function drawPlayer(g) {
 function drawHUD(g) {
   if (game.mode === 'menu' || game.mode === 'board') return;
   text(g, String(game.score), W / 2, 8, 3, COLORS.brightWhite, { align: 'center' });
-  text(g, 'BEST ' + game.best, 6, 6, 1, COLORS.white);
+  if (game.mode !== 'dead') {
+    const best = board.user
+      ? (board.me && board.me.alltime ? board.me.alltime.score : 0)
+      : game.best;
+    text(g, 'BEST ' + best, 6, 6, 1, COLORS.white);
+  }
   if (muted) text(g, 'M OFF', W - 6, 6, 1, COLORS.brightYellow, { align: 'right' });
   if (game.hintT > 0 && game.mode === 'play') {
     if (Math.floor(game.elapsed * 4) % 2 === 0) {
-      text(g, 'SPACE / TAP TO FLAP', W / 2, H - GROUND_H - 26, 1, COLORS.brightYellow, { align: 'center' });
+      text(g, 'SPACE / CLICK TO FLAP', W / 2, H - GROUND_H - 26, 1, COLORS.brightYellow, { align: 'center' });
     }
   }
 }
@@ -880,23 +878,23 @@ function boardRows() {
 function drawMenu(g) {
   dim(g, 0.35);
   drawGameTitle(g);
-  text(g, 'A PIXEL ARCADE', W / 2, 72, 1, COLORS.white, { align: 'center' });
+  text(g, 'A PIXEL ARCADE', W / 2, 60, 1, COLORS.white, { align: 'center' });
 
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
-  if (blink) text(g, 'PRESS SPACE TO FLY', W / 2, 92, 1, COLORS.brightWhite, { align: 'center' });
+  if (blink) text(g, 'PRESS SPACE TO FLY', W / 2, 80, 1, COLORS.brightWhite, { align: 'center' });
 
   const rows = board.today.scores;
   if (board.offline) {
-    text(g, 'SCORES UNAVAILABLE', W / 2, 112, 1, COLORS.yellow, { align: 'center' });
+    text(g, 'SCORES UNAVAILABLE', W / 2, 106, 1, COLORS.yellow, { align: 'center' });
   } else if (!board.loaded) {
-    text(g, 'LOADING SCORES...', W / 2, 112, 1, COLORS.white, { align: 'center' });
+    text(g, 'LOADING SCORES...', W / 2, 106, 1, COLORS.white, { align: 'center' });
   } else if (rows.length === 0) {
-    text(g, 'NO SCORES YET', W / 2, 112, 1, COLORS.white, { align: 'center' });
+    text(g, 'NO SCORES YET', W / 2, 106, 1, COLORS.white, { align: 'center' });
   } else {
-    drawPanel(g, 46, 104, W - 92, 60);
-    text(g, 'TODAY TOP 5', W / 2, 108, 1, COLORS.white, { align: 'center' });
+    drawPanel(g, 46, 98, W - 92, 62);
+    text(g, 'TODAY TOP 5', W / 2, 102, 1, COLORS.white, { align: 'center' });
     rows.slice(0, 5).forEach((row, i) => {
-      const y = 120 + i * 9;
+      const y = 114 + i * 9;
       text(g, '#' + (i + 1), 50, y, 1, COLORS.white);
       text(g, shorten(row.name, 14), 72, y, 1, COLORS.brightWhite);
       text(g, String(row.score), W - 50, y, 1, COLORS.brightYellow, { align: 'right' });
@@ -913,9 +911,8 @@ function shorten(name, max) {
 
 function drawDead(g) {
   dim(g, 0.55);
-  text(g, 'CRASHED', W / 2, 26, 2, COLORS.brightRed, { align: 'center' });
-  text(g, 'SCORE ' + game.score, W / 2, 50, 1, COLORS.brightWhite, { align: 'center' });
-  text(g, 'BEST ' + game.best, W / 2, 62, 1, COLORS.white, { align: 'center' });
+  text(g, String(game.score), W / 2, 8, 3, COLORS.brightWhite, { align: 'center' });
+  text(g, 'CRASHED', W / 2, 46, 2, COLORS.brightRed, { align: 'center' });
   const ranks = [];
   if (game.rankToday != null) ranks.push('TODAY #' + game.rankToday);
   if (game.rankAlltime != null) ranks.push('ALL TIME #' + game.rankAlltime);
@@ -954,7 +951,7 @@ function drawDead(g) {
   }
 
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
-  if (blink) text(g, 'SPACE - AGAIN', W / 2, 152, 1, COLORS.brightWhite, { align: 'center' });
+  if (blink) text(g, 'SPACE / CLICK - AGAIN', W / 2, 152, 1, COLORS.brightWhite, { align: 'center' });
   text(g, 'L LEADERBOARD', W / 2, 168, 1, COLORS.white, { align: 'center' });
 }
 
@@ -1174,8 +1171,7 @@ window.addEventListener('keydown', () => { audio(); }, { once: true });
 // ---------- scaling ----------
 function fit() {
   const availW = window.innerWidth;
-  const statusH = statusEl ? statusEl.offsetHeight : 0;
-  const availH = Math.max(1, window.innerHeight - statusH);
+  const availH = Math.max(1, window.innerHeight);
   const ideal = Math.min(availW / W, availH / H);
   let scale = ideal;
   if (ideal >= 1) {
