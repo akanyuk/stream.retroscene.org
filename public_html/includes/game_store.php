@@ -76,6 +76,11 @@ function gameStoreSubmit(string $dir, int $uid, string $name, int $score, int $n
     if ($score <= 0) {
         return $result;
     }
+    $cleanName = gameCleanName($name, GAME_NAME_MAX);
+    if ($cleanName === null) {
+        return false;
+    }
+    $name = $cleanName;
     if (!gameStoreEnsureDir($dir) || !gameStoreEnsureDir($dir . '/daily')) {
         return false;
     }

@@ -12,7 +12,7 @@ const GAME_SCORE_RATE = 20;
 const GAME_SCORE_GRACE = 50;
 const GAME_MIN_ELAPSED = 3;
 const GAME_TOP_N = 10;
-const GAME_NAME_MAX = 64;
+const GAME_NAME_MAX = 32;
 const GAME_TITLE_MAX = 32;
 const GAME_DAY_TZ_DEFAULT = 'Europe/Moscow';
 

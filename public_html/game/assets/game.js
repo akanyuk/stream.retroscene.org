@@ -845,8 +845,24 @@ function drawPanel(g, x, y, w, h) {
   g.fillRect(x + w - 1, y, 1, h);
 }
 
+// The 5x7 canvas font is ASCII-only; transliterate Cyrillic names/titles.
+const TRANSLIT = {
+  'А': 'A', 'Б': 'B', 'В': 'V', 'Г': 'G', 'Д': 'D', 'Е': 'E', 'Ё': 'YO',
+  'Ж': 'ZH', 'З': 'Z', 'И': 'I', 'Й': 'Y', 'К': 'K', 'Л': 'L', 'М': 'M',
+  'Н': 'N', 'О': 'O', 'П': 'P', 'Р': 'R', 'С': 'S', 'Т': 'T', 'У': 'U',
+  'Ф': 'F', 'Х': 'KH', 'Ц': 'TS', 'Ч': 'CH', 'Ш': 'SH', 'Щ': 'SHCH',
+  'Ъ': '', 'Ы': 'Y', 'Ь': '', 'Э': 'E', 'Ю': 'YU', 'Я': 'YA',
+  'І': 'I', 'Ї': 'YI', 'Є': 'YE', 'Ґ': 'G',
+};
+
+function translit(value) {
+  return String(value).toUpperCase().replace(/[А-ЯЁІЇЄҐ]/g, function (ch) {
+    return Object.prototype.hasOwnProperty.call(TRANSLIT, ch) ? TRANSLIT[ch] : ch;
+  });
+}
+
 function titleLayout() {
-  const title = String((window.gameConfig && window.gameConfig.title) || 'ZEPPELIN RUN').toUpperCase();
+  const title = translit((window.gameConfig && window.gameConfig.title) || 'ZEPPELIN RUN');
   const limit = W - 24;
   if (textWidth(title, 3) <= limit) return { lines: [title], scale: 3, y: 20, lineHeight: 0 };
   if (textWidth(title, 2) <= limit) return { lines: [title], scale: 2, y: 26, lineHeight: 0 };
@@ -917,7 +933,7 @@ function drawMenuFooter(g) {
 }
 
 function shorten(name, max) {
-  const s = String(name);
+  const s = translit(name);
   return s.length <= max ? s : s.slice(0, max - 1) + '.';
 }
 

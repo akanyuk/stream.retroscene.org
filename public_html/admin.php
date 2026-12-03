@@ -690,7 +690,7 @@ adminPageStart('Stream admin');
                         <label class="form-label" for="gameTitle">Game title</label>
                         <input class="form-control" type="text" id="gameTitle" name="gameTitle" maxlength="32" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>">
                         <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
-                        <div class="form-text">Use Latin characters; the in-game pixel font only supports ASCII.</div>
+                        <div class="form-text">Cyrillic is transliterated on the in-game canvas; HTML and chat keep the original text.</div>
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>

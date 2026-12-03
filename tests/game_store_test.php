@@ -66,6 +66,12 @@ mkdir($broken . '/alltime.jsonl', 0775, true);
 assert_same('corrupt board reads false', false, gameStoreRead($broken, 'alltime', 1000, 'Europe/Moscow'));
 assert_same('submit fails closed on corrupt board', false, gameStoreSubmit($broken, 7, 'Ada', 10, 1000, 'Europe/Moscow'));
 
+$longDir = $root . '/longname';
+mkdir($longDir, 0775, true);
+gameStoreSubmit($longDir, 11, str_repeat('X', 40), 10, 1000, 'Europe/Moscow');
+$longRows = gameStoreRead($longDir, 'alltime', 1000, 'Europe/Moscow');
+assert_same('stored board name is capped at 32 characters', 32, preg_match_all('/./us', $longRows[0]['name']));
+
 $auditDir = $root . '/audit';
 mkdir($auditDir, 0775, true);
 $auditLine = str_repeat('x', 200) . "\n";
