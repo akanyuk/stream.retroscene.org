@@ -187,20 +187,37 @@ startUnmuted(player);
 window.streamIsOnline = false;
 setInterval(updateNumViewers, 10000);
 updateNumViewers();
+function setLiveCount(count) {
+        var counter = document.getElementById('nav-live-count');
+        if (!counter) {
+                return;
+        }
+        if (count > 0) {
+                counter.textContent = String(count);
+                counter.hidden = false;
+        } else {
+                counter.textContent = '';
+                counter.hidden = true;
+        }
+}
 function updateNumViewers() {
         var liveLink = document.getElementById('nav-live');
-        if (!liveLink || document.body.getAttribute('data-viewing') === 'recording') {
+        if (!liveLink) {
+                return;
+        }
+        if (document.body.getAttribute('data-viewing') === 'recording') {
+                setLiveCount(0);
                 return;
         }
         if (!window.streamIsOnline) {
-                liveLink.textContent = 'Live';
+                setLiveCount(0);
                 return;
         }
         fetch(liveStatsUrl).then(response => response.json()).then(response => {
                 var count = response.streams && response.streams.main != undefined
                         ? Number(response.streams.main)
                         : 0;
-                liveLink.textContent = count > 0 ? 'Live (' + count + ')' : 'Live';
+                setLiveCount(count > 0 ? count : 0);
         }).catch(function () {});
 }
 </script>

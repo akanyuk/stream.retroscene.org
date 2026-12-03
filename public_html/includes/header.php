@@ -36,7 +36,7 @@ if ($icon !== '') {
 }
 ?>
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en"<?php echo $const['chatEnabled'] ? ' class="has-chat"' : ''; ?>>
 
 <head>
         <meta charset="utf-8">
@@ -59,11 +59,11 @@ if ($icon !== '') {
                 <header class="masthead">
                         <div class="inner">
                                 <h3 class="masthead-brand">
-                                        <?php if ($iconSrc !== ''): ?><?php if ($iconHref !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></a><?php else: ?><span class="masthead-events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></span><?php endif; ?><?php endif; ?><?php echo $const['header']?>
+                                        <?php if ($iconSrc !== ''): ?><?php if ($iconHref !== ''): ?><a class="masthead-events" href="<?php echo htmlspecialchars($iconHref, ENT_QUOTES, 'UTF-8')?>" target="_blank" rel="noopener noreferrer" title="Events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></a><?php else: ?><span class="masthead-events"><img src="<?php echo htmlspecialchars($iconSrc, ENT_QUOTES, 'UTF-8')?>" alt="" loading="lazy"></span><?php endif; ?><?php endif; ?><span class="masthead-title"><?php echo $const['header']?></span>
                                 </h3>
                                 <nav class="nav nav-masthead">
-                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/">Live</a>
-                                        <a id="nav-recordings" class="nav-link<?php echo $viewingRecording ? ' active' : ''?>" href="#recordingsPanel" data-bs-toggle="offcanvas" data-bs-target="#recordingsPanel" aria-controls="recordingsPanel" role="button">Recordings</a>
+                                        <a id="nav-live" class="nav-link<?php echo !$viewingRecording ? ' active' : ''?>" href="/" aria-label="Live" title="Live"><svg class="nav-icon bi bi-broadcast" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M3.05 3.05a7 7 0 0 0 0 9.9.5.5 0 0 1-.707.707 8 8 0 0 1 0-11.314.5.5 0 0 1 .707.707m2.122 2.122a4 4 0 0 0 0 5.656.5.5 0 1 1-.708.708 5 5 0 0 1 0-7.072.5.5 0 0 1 .708.708m5.656-.708a.5.5 0 0 1 .708 0 5 5 0 0 1 0 7.072.5.5 0 1 1-.708-.708 4 4 0 0 0 0-5.656.5.5 0 0 1 0-.708m2.122-2.12a.5.5 0 0 1 .707 0 8 8 0 0 1 0 11.313.5.5 0 0 1-.707-.707 7 7 0 0 0 0-9.9.5.5 0 0 1 0-.707zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/></svg><span class="nav-label">Live</span><span id="nav-live-count" class="nav-count" hidden></span></a>
+                                        <a id="nav-recordings" class="nav-link<?php echo $viewingRecording ? ' active' : ''?>" href="#recordingsPanel" data-bs-toggle="offcanvas" data-bs-target="#recordingsPanel" aria-controls="recordingsPanel" role="button" aria-label="Recordings" title="Recordings"><svg class="nav-icon bi bi-collection-play" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false"><path d="M2 3a.5.5 0 0 0 .5.5h11a.5.5 0 0 0 0-1h-11A.5.5 0 0 0 2 3m2-2a.5.5 0 0 0 .5.5h7a.5.5 0 0 0 0-1h-7A.5.5 0 0 0 4 1m2.765 5.576A.5.5 0 0 0 6 7v5a.5.5 0 0 0 .765.424l4-2.5a.5.5 0 0 0 0-.848z"/><path d="M1.5 14.5A1.5 1.5 0 0 1 0 13V6a1.5 1.5 0 0 1 1.5-1.5h13A1.5 1.5 0 0 1 16 6v7a1.5 1.5 0 0 1-1.5 1.5zm13-1a.5.5 0 0 0 .5-.5V6a.5.5 0 0 0-.5-.5h-13A.5.5 0 0 0 1 6v7a.5.5 0 0 0 .5.5z"/></svg><span class="nav-label">Recordings</span></a>
                                         <a class="nav-link nav-link-hls" href="<?php echo $const['hlsUrl']?>">[hls]</a>
                                 </nav>
                         </div>
