@@ -857,9 +857,12 @@ const TRANSLIT = {
 };
 
 function translit(value) {
-  return String(value).toUpperCase().replace(/[А-ЯЁІЇЄҐ]/g, function (ch) {
-    return Object.prototype.hasOwnProperty.call(TRANSLIT, ch) ? TRANSLIT[ch] : ch;
-  });
+  return String(value).toUpperCase()
+    .replace(/…/g, '...')
+    .replace(/[—–]/g, '-')
+    .replace(/[А-ЯЁІЇЄҐ]/g, function (ch) {
+      return Object.prototype.hasOwnProperty.call(TRANSLIT, ch) ? TRANSLIT[ch] : ch;
+    });
 }
 
 function titleLayout() {
