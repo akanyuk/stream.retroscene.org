@@ -1025,7 +1025,7 @@ function drawBoard(g) {
       const isMe = myRank !== null && myRank === i + 1;
       const color = isMe ? COLORS.brightYellow : COLORS.brightWhite;
       text(g, '#' + (i + 1), 16, y, 1, isMe ? COLORS.brightYellow : COLORS.white);
-      text(g, shorten(row.name, 14), 44, y, 1, color);
+      text(g, shorten(row.name, 32), 44, y, 1, color);
       text(g, String(row.score), W - 24, y, 1, color, { align: 'right' });
     });
   }
