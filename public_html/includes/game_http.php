@@ -85,11 +85,12 @@ function gameCleanName(string $name, int $max = GAME_NAME_MAX): ?string {
 }
 
 /**
- * Chat announcement for a submission result, or null when the run did not
- * enter a top 10 and did not take first place.
+ * Chat announcement for any new board record, or null when the run did not
+ * improve either board.
  *
- * $result has `today` and `alltime` keys, each with `rank`, `entered` and
- * `first`, exactly as gameStoreSubmit() reports them.
+ * $result has `today` and `alltime` keys, each with `rank` and `improved`,
+ * exactly as gameStoreSubmit() reports them. A rank outside the top 10 is
+ * reported without a rank suffix.
  */
 function gameAnnouncementText(string $player, int $score, array $result): ?string {
     $name = gameCleanName($player, 24);
@@ -98,33 +99,44 @@ function gameAnnouncementText(string $player, int $score, array $result): ?strin
     }
     $today = isset($result['today']) && is_array($result['today']) ? $result['today'] : array();
     $alltime = isset($result['alltime']) && is_array($result['alltime']) ? $result['alltime'] : array();
-    $todayFirst = !empty($today['first']);
-    $alltimeFirst = !empty($alltime['first']);
-    $todayEntered = !empty($today['entered']);
-    $alltimeEntered = !empty($alltime['entered']);
+    $todayImproved = !empty($today['improved']);
+    $alltimeImproved = !empty($alltime['improved']);
+    if (!$todayImproved && !$alltimeImproved) {
+        return null;
+    }
+    $todayRank = isset($today['rank']) && is_numeric($today['rank']) ? (int) $today['rank'] : null;
+    $alltimeRank = isset($alltime['rank']) && is_numeric($alltime['rank']) ? (int) $alltime['rank'] : null;
 
-    if ($todayFirst && $alltimeFirst) {
-        return '🏆 '.$name.' took #1 on TODAY and ALL TIME! — '.$score;
-    }
-    if ($todayFirst) {
-        return '🏆 '.$name.' took #1 on TODAY! — '.$score;
-    }
-    if ($alltimeFirst) {
-        return '🏆 '.$name.' took #1 on ALL TIME! — '.$score;
-    }
-    if ($todayEntered && $alltimeEntered) {
-        return '🏆 '.$name.' entered the TOP 10! TODAY #'.(int) $today['rank']
-            .' · ALL TIME #'.(int) $alltime['rank'].' — '.$score;
-    }
-    if ($todayEntered) {
-        return '🏆 '.$name.' entered the TODAY TOP 10 at #'.(int) $today['rank']
+    if ($todayImproved && $alltimeImproved) {
+        return '🏆 '.$name.' set a new record! TODAY'
+            .($todayRank !== null ? ' #'.$todayRank : '')
+            .' · ALL TIME'.($alltimeRank !== null ? ' #'.$alltimeRank : '')
             .' — '.$score;
     }
-    if ($alltimeEntered) {
-        return '🏆 '.$name.' entered the ALL TIME TOP 10 at #'.(int) $alltime['rank']
+    if ($todayImproved) {
+        return '🏆 '.$name.' set a new TODAY record'
+            .($todayRank !== null ? ' at #'.$todayRank : '')
             .' — '.$score;
     }
-    return null;
+    return '🏆 '.$name.' set a new ALL TIME record'
+        .($alltimeRank !== null ? ' at #'.$alltimeRank : '')
+        .' — '.$score;
+}
+
+/**
+ * Accent for a record announcement: gold when the improved board is first,
+ * silver for any other place.
+ */
+function gameAnnouncementTone(array $result): string {
+    $today = isset($result['today']) && is_array($result['today']) ? $result['today'] : array();
+    $alltime = isset($result['alltime']) && is_array($result['alltime']) ? $result['alltime'] : array();
+    $todayRank = isset($today['rank']) && is_numeric($today['rank']) ? (int) $today['rank'] : null;
+    $alltimeRank = isset($alltime['rank']) && is_numeric($alltime['rank']) ? (int) $alltime['rank'] : null;
+    if ((!empty($today['improved']) && $todayRank === 1)
+        || (!empty($alltime['improved']) && $alltimeRank === 1)) {
+        return 'gold';
+    }
+    return 'silver';
 }
 
 /**

@@ -286,7 +286,8 @@
       return;
     }
     element.classList.remove('tombstone');
-    body.style.color = record.system ? '#ffd166' : messageColor(record.name);
+    var systemColor = record.accent === 'silver' ? '#d7d9e0' : '#ffd166';
+    body.style.color = record.system ? systemColor : messageColor(record.name);
     body.textContent = '';
     var text = normalizeMessageText(record.text);
     var parts = splitQuote(text);
@@ -305,6 +306,9 @@
     var element = document.createElement('div');
     element.className = 'chat-message';
     element.classList.toggle('chat-message-system', record.system === true);
+    if (record.system === true) {
+      element.classList.add('chat-message-system-' + (record.accent === 'silver' ? 'silver' : 'gold'));
+    }
     element.setAttribute('data-id', String(record.id));
     element.setAttribute('data-name', record.name ? String(record.name) : 'anonymous');
     element.setAttribute('data-text', normalizeMessageText(record.text));

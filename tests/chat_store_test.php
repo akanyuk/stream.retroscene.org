@@ -144,8 +144,10 @@ $system = chatStoreAppend($dir, [
     'text' => '🏆 Ada entered the TOP 10! TODAY #1 — 20',
     'posted' => 1002,
     'system' => true,
+    'accent' => 'gold',
 ], 1002);
 assert_same('system flag is stored', true, $system['system']);
+assert_same('system accent is stored', 'gold', $system['accent']);
 $user = chatStoreAppend($dir, ['uid' => 9, 'name' => 'Cyd', 'text' => 'hi', 'posted' => 1003], 1003);
 assert_same('user messages default to non-system', false, $user['system']);
 $messages = chatStoreRead($dir, 1003)['messages'];

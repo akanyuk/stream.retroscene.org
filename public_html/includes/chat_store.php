@@ -98,6 +98,9 @@ function chatStoreAppend(string $dir, array $record, int $now): array|false {
             'posted' => (int)($record['posted'] ?? $now),
             'deleted' => !empty($record['deleted']),
             'system' => !empty($record['system']),
+            'accent' => in_array(($record['accent'] ?? ''), array('gold', 'silver'), true)
+                ? (string) $record['accent']
+                : '',
         ];
         // Reserve the id before the message write so a crash can only skip an
         // id, never duplicate one.
@@ -455,6 +458,9 @@ function chatStoreLoadMessages(string $dir): array|false {
             'posted' => (int)$record['posted'],
             'deleted' => !empty($record['deleted']),
             'system' => !empty($record['system']),
+            'accent' => isset($record['accent']) && is_string($record['accent'])
+                ? $record['accent']
+                : '',
         ];
     }
     chatStoreSortMessages($messages);

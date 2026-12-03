@@ -523,12 +523,21 @@ main.inner.cover {
 
 .chat-message-system {
   padding: .2rem .4rem;
-  background: rgba(255, 209, 102, .08);
-  border-left: 3px solid #ffd166;
+  border-left: 3px solid transparent;
   border-radius: 2px;
 }
-.chat-message-system .chat-message-name { color: #ffd166; }
-.chat-message-system .chat-message-time { color: rgba(255, 209, 102, .7); }
+.chat-message-system-gold {
+  background: rgba(255, 209, 102, .08);
+  border-left-color: #ffd166;
+}
+.chat-message-system-gold .chat-message-name { color: #ffd166; }
+.chat-message-system-gold .chat-message-time { color: rgba(255, 209, 102, .7); }
+.chat-message-system-silver {
+  background: rgba(200, 204, 214, .09);
+  border-left-color: #b8bcc8;
+}
+.chat-message-system-silver .chat-message-name { color: #d7d9e0; }
+.chat-message-system-silver .chat-message-time { color: rgba(215, 217, 224, .7); }
 
 @media (max-width: 991.98px) {
   .live-layout {
@@ -552,5 +561,18 @@ main.inner.cover {
   .chat-panel {
     position: static;
     height: 360px;
+  }
+}
+
+@media (max-width: 575.98px) {
+  /* On the narrowest layout let the video/game and chat run edge to edge. */
+  main.inner.cover {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .live-video,
+  .live-chat {
+    width: 100%;
   }
 }
