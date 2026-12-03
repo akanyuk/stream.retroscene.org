@@ -127,6 +127,27 @@ body {
   border-bottom-color: rgba(255, 183, 77, .5);
 }
 
+/* Icon-only navigation is the mobile layout; desktop keeps the text links. */
+.nav-icon {
+  display: none;
+}
+
+.nav-count::before {
+  content: " (";
+}
+
+.nav-count::after {
+  content: ")";
+}
+
+.nav-count[hidden] {
+  display: none;
+}
+
+.masthead-title {
+  min-width: 0;
+}
+
 /*
  * Content
  */
@@ -546,8 +567,98 @@ main.inner.cover {
 }
 
 @media (max-width: 991.98px) {
+  /*
+   * Header: the brand keeps one line and truncates, the navigation collapses
+   * to two icon links pinned to the right.
+   */
+  .masthead {
+    padding: .5rem;
+  }
+
+  .masthead .inner {
+    gap: .5rem;
+    flex-wrap: nowrap;
+  }
+
+  .masthead-brand {
+    display: flex;
+    align-items: center;
+    flex: 1 1 auto;
+    min-width: 0;
+    font-size: 1.25rem;
+  }
+
+  .masthead-events {
+    flex: 0 0 auto;
+  }
+
+  .masthead-title {
+    overflow: hidden;
+    white-space: nowrap;
+    text-overflow: ellipsis;
+  }
+
+  .nav-masthead {
+    flex: 0 0 auto;
+    gap: .25rem;
+  }
+
+  .nav-masthead .nav-link {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+    gap: .1rem;
+    min-width: 40px;
+    min-height: 40px;
+    padding: 0 .25rem;
+    border-bottom: 0;
+  }
+
+  .nav-icon {
+    display: block;
+    width: 22px;
+    height: 22px;
+  }
+
+  .nav-label {
+    display: none;
+  }
+
+  .nav-count {
+    font-size: .7rem;
+    line-height: 1;
+  }
+
+  .nav-count::before,
+  .nav-count::after {
+    content: none;
+  }
+
+  .nav-masthead .nav-link.active::after {
+    content: "";
+    position: absolute;
+    left: 50%;
+    bottom: 2px;
+    width: 22px;
+    height: 2px;
+    margin-left: -11px;
+    background-color: currentColor;
+  }
+
+  .nav-masthead .nav-link-hls {
+    display: none;
+  }
+
+  /*
+   * Stacked layout: video on top, chat underneath. The page itself does not
+   * scroll; the chat feed is the only scroll container. Only applied when the
+   * chat exists, so a chat-less page keeps its normal document flow.
+   */
   .live-layout {
     flex-direction: column;
+    gap: 0;
+    min-height: 0;
   }
 
   .live-video,
@@ -567,6 +678,85 @@ main.inner.cover {
   .chat-panel {
     position: static;
     height: 360px;
+  }
+
+  html.has-chat,
+  html.has-chat body {
+    height: 100%;
+    overflow: hidden;
+  }
+
+  html.has-chat .cover-container {
+    height: 100vh;
+    height: 100dvh;
+    min-height: 0;
+  }
+
+  html.has-chat main.inner.cover {
+    min-height: 0;
+    padding: 0;
+  }
+
+  html.has-chat .live-layout {
+    flex: 1;
+    min-height: 0;
+  }
+
+  html.has-chat .live-video {
+    flex: 0 0 auto;
+  }
+
+  html.has-chat .video-frame {
+    flex: 0 0 auto;
+  }
+
+  html.has-chat .live-chat {
+    position: relative;
+    flex: 1 1 0;
+    min-height: 0;
+  }
+
+  html.has-chat .chat-panel {
+    position: absolute;
+    inset: 0;
+    height: auto;
+    border: 0;
+  }
+
+  .chat-messages {
+    overscroll-behavior: contain;
+  }
+}
+
+@media (max-width: 991.98px) and (orientation: landscape) {
+  /*
+   * Landscape phones: a stacked 16:9 video would be taller than the viewport,
+   * so the chat moves back beside the video at full height.
+   */
+  html.has-chat .live-layout {
+    flex-direction: row;
+  }
+
+  html.has-chat .live-video {
+    flex: 1 1 0;
+    min-width: 0;
+    min-height: 0;
+  }
+
+  html.has-chat .video-frame {
+    aspect-ratio: auto;
+    flex: 1;
+    min-height: 0;
+  }
+
+  html.has-chat .live-video .vjs-tech {
+    object-fit: contain;
+  }
+
+  html.has-chat .live-chat {
+    flex: 0 0 38%;
+    max-width: 360px;
+    min-width: 0;
   }
 }
 

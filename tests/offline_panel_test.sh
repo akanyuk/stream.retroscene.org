@@ -15,6 +15,13 @@ curl -fsS "$BASE/" | grep -q 'id="offline-game-frame"'
 curl -fsS "$BASE/" | grep -q 'id="offline-game-close"'
 curl -fsS "$BASE/" | grep -q 'id="offline-live"'
 curl -fsS "$BASE/" | grep -q 'id="offline-user"'
+PAGE="$(curl -fsS "$BASE/")"
+printf '%s' "$PAGE" | grep -q 'id="nav-live"'
+printf '%s' "$PAGE" | grep -q 'id="nav-live-count"'
+printf '%s' "$PAGE" | grep -q 'class="nav-icon bi bi-broadcast"'
+printf '%s' "$PAGE" | grep -q 'class="nav-icon bi bi-collection-play"'
+printf '%s' "$PAGE" | grep -q 'aria-label="Recordings"'
+printf '%s' "$PAGE" | grep -q 'class="nav-link nav-link-hls"'
 IFRAME_TAG="$(curl -fsS "$BASE/" | grep 'id="offline-game-frame"')"
 printf '%s' "$IFRAME_TAG" | grep -q 'data-src="/game/"'
 if printf '%s' "$IFRAME_TAG" | grep -Eq '[[:space:]]src="'; then
@@ -25,5 +32,5 @@ timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev
 grep -q 'id="offline-play"' "$TMP/dom.html"
 grep -q 'id="offline-game-frame"' "$TMP/dom.html"
 node --check "$ROOT/public_html/assets/js/live.js"
-echo "ok - offline invitation and iframe hooks are present"
+echo "ok - offline invitation, iframe hooks and nav icons are present"
 exit 0

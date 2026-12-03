@@ -69,7 +69,11 @@
       label.textContent = recording && link ? 'Playing: ' + link.getAttribute('data-title') : '';
     }
     if (navLive) {
-      navLive.textContent = 'Live';
+      var counter = document.getElementById('nav-live-count');
+      if (counter) {
+        counter.textContent = '';
+        counter.hidden = true;
+      }
     }
   }
 
