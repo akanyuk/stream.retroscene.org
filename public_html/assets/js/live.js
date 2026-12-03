@@ -351,7 +351,14 @@
   }
 
   if (offlinePlay) {
-    offlinePlay.addEventListener('click', function () {
+    // The card is a real link to /game/; a plain activation opens the embedded,
+    // persistent game instead, while modified clicks and middle clicks keep the
+    // href (new tab/window) and JS-less browsers navigate normally.
+    offlinePlay.addEventListener('click', function (event) {
+      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) {
+        return;
+      }
+      event.preventDefault();
       openGame();
     });
   }

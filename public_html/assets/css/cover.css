@@ -206,21 +206,123 @@ main.inner.cover {
   font-weight: 700;
 }
 
-.offline-note {
-  font-size: .9rem;
-  color: rgba(255, 255, 255, .65);
-}
-
 #offline-intro {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: .6rem;
+  gap: .75rem;
+  width: 100%;
 }
 
 #offline-intro[hidden] {
   display: none;
+}
+
+.offline-card {
+  box-sizing: border-box;
+  width: min(340px, 100%);
+  padding: .75rem 1rem;
+  background-color: rgba(10, 12, 20, .75);
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: 6px;
+}
+
+.offline-card-stream {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: .5rem;
+}
+
+.offline-recording-link {
+  font-size: .9rem;
+  color: #fff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.offline-recording-link:hover,
+.offline-recording-link:focus {
+  color: #ffd166;
+}
+
+.offline-card-game {
+  display: flex;
+  flex-direction: column;
+  gap: .5rem;
+}
+
+.offline-card-game:hover,
+.offline-card-game:focus-within {
+  border-color: #ffd166;
+  box-shadow: 0 0 0 1px rgba(255, 209, 102, .45);
+}
+
+.offline-game-link {
+  display: flex;
+  align-items: center;
+  gap: .75rem;
+  color: inherit;
+  text-decoration: none;
+}
+
+.offline-game-link:focus,
+.offline-game-link:focus-visible {
+  color: inherit;
+  outline: none;
+}
+
+.offline-game-text {
+  display: flex;
+  flex-direction: column;
+  gap: .1rem;
+  min-width: 0;
+}
+
+.offline-game-kicker {
+  font-size: .7rem;
+  letter-spacing: .18em;
+  text-transform: uppercase;
+  color: rgba(255, 255, 255, .65);
+}
+
+.offline-game-title {
+  font-size: 1.15rem;
+  font-weight: 700;
+  line-height: 1.1;
+  color: #fff;
+  overflow-wrap: anywhere;
+}
+
+.offline-blimp {
+  display: block;
+  flex: 0 0 auto;
+  width: 54px;
+  height: auto;
+  animation: offline-blimp-bob 2.4s ease-in-out infinite alternate;
+}
+
+.offline-blimp-prop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: offline-blimp-prop .45s linear infinite;
+}
+
+@keyframes offline-blimp-bob {
+  from { transform: translateY(-2px); }
+  to { transform: translateY(2px); }
+}
+
+@keyframes offline-blimp-prop {
+  to { transform: rotate(360deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .offline-blimp,
+  .offline-blimp-prop {
+    animation: none;
+  }
 }
 
 #offline-game {
@@ -275,8 +377,9 @@ main.inner.cover {
 }
 
 .offline-user {
-  font-size: .85rem;
+  font-size: .8rem;
   color: #b9b9c9;
+  text-align: center;
 }
 
 .offline-user a {
@@ -770,5 +873,47 @@ main.inner.cover {
   .live-video,
   .live-chat {
     width: 100%;
+  }
+
+  /* The 16:9 frame is only ~180 px tall here; keep both cards inside it. */
+  .offline-panel {
+    padding: .5rem;
+  }
+
+  #offline-intro {
+    gap: .5rem;
+  }
+
+  .offline-card {
+    padding: .5rem .6rem;
+  }
+
+  .offline-card-stream,
+  .offline-card-game {
+    gap: .35rem;
+  }
+
+  .offline-title {
+    font-size: 1.05rem;
+  }
+
+  .offline-recording-link {
+    font-size: .82rem;
+  }
+
+  .offline-blimp {
+    width: 40px;
+  }
+
+  .offline-game-kicker {
+    font-size: .62rem;
+  }
+
+  .offline-game-title {
+    font-size: .95rem;
+  }
+
+  .offline-user {
+    font-size: .72rem;
   }
 }

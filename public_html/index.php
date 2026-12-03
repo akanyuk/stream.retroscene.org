@@ -74,19 +74,56 @@ include __DIR__.'/includes/header.php';
                                                 <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
                                                 <div id="offline-panel" class="offline-panel" hidden>
                                                         <div id="offline-intro">
-                                                                <div class="offline-title">Stream is offline</div>
-                                                                <div class="offline-note">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> while you wait.</div>
-<?php if (!$offlineAuthed && $offlineSaving): ?>
-                                                                <div id="offline-user" class="offline-user">
-                                                                        <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
-                                                                </div>
-<?php elseif (!$offlineSaving): ?>
-                                                                <div id="offline-user" class="offline-user">Scores are read-only</div>
-<?php endif; ?>
-                                                                <button id="offline-play" class="btn btn-primary" type="button">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></button>
+                                                                <div class="offline-card offline-card-stream">
+                                                                        <div class="offline-title">Stream is offline</div>
 <?php if (!empty($files)): $latest = $files[0]; ?>
-                                                                <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
+                                                                        <a id="offline-recording" class="offline-recording-link" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
 <?php endif; ?>
+                                                                </div>
+                                                                <div class="offline-card offline-card-game">
+                                                                        <a id="offline-play" class="offline-game-link" href="/game/">
+                                                                                <svg class="offline-blimp" viewBox="2 8 55 26" aria-hidden="true" focusable="false" shape-rendering="crispEdges">
+                                                                                        <defs>
+                                                                                                <clipPath id="offline-blimp-hull"><ellipse cx="30" cy="20" rx="17" ry="8.5"/></clipPath>
+                                                                                        </defs>
+                                                                                        <g fill="#d70000" stroke="#000" stroke-width="1">
+                                                                                                <path d="M4 13 L22 14.5 L22 16 L6 17 Z"/>
+                                                                                                <path d="M4 27 L22 25.5 L22 24 L6 23 Z"/>
+                                                                                        </g>
+                                                                                        <ellipse cx="30" cy="20" rx="17" ry="8.5" fill="#fff"/>
+                                                                                        <g clip-path="url(#offline-blimp-hull)">
+                                                                                                <rect x="12" y="23.2" width="36" height="6" fill="#d7d7d7"/>
+                                                                                                <rect x="12" y="18" width="36" height="4" fill="#ff0000"/>
+                                                                                        </g>
+                                                                                        <ellipse cx="30" cy="20" rx="17" ry="8.5" fill="none" stroke="#000" stroke-width="2"/>
+                                                                                        <rect x="20" y="26" width="20" height="7" fill="#000"/>
+                                                                                        <rect x="21" y="27" width="18" height="5" fill="#0000d7"/>
+                                                                                        <g fill="#ffff00">
+                                                                                                <rect x="23" y="28" width="2" height="2"/>
+                                                                                                <rect x="28" y="28" width="2" height="2"/>
+                                                                                                <rect x="33" y="28" width="2" height="2"/>
+                                                                                        </g>
+                                                                                        <rect x="21" y="32" width="18" height="1" fill="#000"/>
+                                                                                        <ellipse cx="48" cy="20" rx="3" ry="5.5" fill="#4a4a4a" stroke="#000" stroke-width="1"/>
+                                                                                        <g class="offline-blimp-prop" fill="#fff">
+                                                                                                <rect x="47" y="13.5" width="2" height="13"/>
+                                                                                                <rect x="44" y="19" width="8" height="2"/>
+                                                                                        </g>
+                                                                                        <rect x="47" y="19" width="2" height="2" fill="#000"/>
+                                                                                </svg>
+                                                                                <span class="offline-game-text">
+                                                                                        <span class="offline-game-kicker">Play</span>
+                                                                                        <span class="offline-game-title"><?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span>
+                                                                                </span>
+                                                                        </a>
+<?php if (!$offlineAuthed && $offlineSaving): ?>
+                                                                        <div id="offline-user" class="offline-user">
+                                                                                <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
+                                                                        </div>
+<?php elseif (!$offlineSaving): ?>
+                                                                        <div id="offline-user" class="offline-user">Scores are read-only</div>
+<?php endif; ?>
+                                                                </div>
                                                         </div>
                                                         <div id="offline-game" hidden>
                                                                 <button id="offline-game-close" type="button">× Close game</button>

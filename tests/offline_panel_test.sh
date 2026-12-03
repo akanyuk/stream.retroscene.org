@@ -28,6 +28,24 @@ if printf '%s' "$IFRAME_TAG" | grep -Eq '[[:space:]]src="'; then
   echo "lazy iframe must not carry a src attribute" >&2
   exit 1
 fi
+if printf '%s' "$PAGE" | grep -q 'while you wait'; then
+  echo "the old 'Play ... while you wait' sentence must be gone" >&2
+  exit 1
+fi
+printf '%s' "$PAGE" | grep -q 'class="offline-card offline-card-stream"'
+printf '%s' "$PAGE" | grep -q 'class="offline-card offline-card-game"'
+PLAY_TAG="$(printf '%s' "$PAGE" | grep 'id="offline-play"')"
+printf '%s' "$PLAY_TAG" | grep -q '<a '
+printf '%s' "$PLAY_TAG" | grep -q 'href="/game/"'
+printf '%s' "$PAGE" | grep -q 'class="offline-blimp"'
+REC_TAG="$(printf '%s' "$PAGE" | grep 'id="offline-recording"' || true)"
+if [ -n "$REC_TAG" ]; then
+  printf '%s' "$REC_TAG" | grep -q 'class="offline-recording-link"'
+  if printf '%s' "$REC_TAG" | grep -q 'btn-secondary'; then
+    echo "the latest recording must be a link, not a button-styled control" >&2
+    exit 1
+  fi
+fi
 timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir="$TMP/profile" --window-size=1280,720 --virtual-time-budget=3000 --dump-dom "$BASE/" >"$TMP/dom.html" 2>"$TMP/chrome.log"
 grep -q 'id="offline-play"' "$TMP/dom.html"
 grep -q 'id="offline-game-frame"' "$TMP/dom.html"
