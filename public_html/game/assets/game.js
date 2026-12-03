@@ -29,6 +29,7 @@ const BLIMP_PY = 16;
 const PROP_FPS = 28;        // sprite updates/s; 30° per frame keeps 840°/s
 const PROP_FRAMES = 6;
 const PROP_SPIN_DOWN = 0.6; // s — the propeller winds down after a crash
+const PROP_GREY = '#4a4a4a'; // dark grey of the swept prop disc
 const HIT_W = 14;           // hitbox noticeably smaller than the sprite
 const HIT_H = 8;
 const RESTART_DELAY = 2;    // s — Space / click ignored right after the crash
@@ -284,7 +285,7 @@ function makeBlimp(frame) {
       if (!inside(x, y, rx, ry)) continue;
       let c = COLORS.brightWhite;
       if (y > cy + 3.2) c = COLORS.white;
-      if (Math.abs(y - cy - 0.5) < 0.9) c = COLORS.brightRed;
+      if (y >= cy - 1 && y <= cy + 1) c = COLORS.brightRed;
       g.fillStyle = c;
       g.fillRect(x, y, 1, 1);
     }
@@ -313,12 +314,6 @@ function makeBlimp(frame) {
   const insideDisc = (x, y) => {
     return Math.pow((x - px) / discRx, 2) + Math.pow((y - cy) / discRy, 2) <= 1;
   };
-  const onRim = (x, y) => {
-    return insideDisc(x, y) && (
-      !insideDisc(x + 1, y) || !insideDisc(x - 1, y) ||
-      !insideDisc(x, y + 1) || !insideDisc(x, y - 1)
-    );
-  };
   const prop = document.createElement('canvas');
   prop.width = BLIMP_W;
   prop.height = BLIMP_H;
@@ -326,13 +321,8 @@ function makeBlimp(frame) {
   for (let y = cy - discRy; y <= cy + discRy; y++) {
     for (let x = px - discRx; x <= px + discRx; x++) {
       if (!insideDisc(x, y)) continue;
-      if (onRim(x, y)) {
-        pg.fillStyle = COLORS.brightCyan;
-        pg.fillRect(x, y, 1, 1);
-      } else if (((x - px) + (y - cy) + frame) & 1) {
-        pg.fillStyle = COLORS.cyan;
-        pg.fillRect(x, y, 1, 1);
-      }
+      pg.fillStyle = PROP_GREY;
+      pg.fillRect(x, y, 1, 1);
     }
   }
   const angle = (frame * Math.PI) / 6;
@@ -350,20 +340,29 @@ function makeBlimp(frame) {
   }
   pg.fillRect(px - 1, cy - 1, 2, 2);
 
-  // Black 1 px outline around the prop silhouette. It is only visible where
+  // Black 2 px outline around the prop silhouette. It is only visible where
   // the prop overlaps the hull; on the open sky it disappears into the
-  // background, and it also backs the dithered holes inside the disc.
+  // background, and the second pass keeps a clear gap from the airship.
   const propData = pg.getImageData(0, 0, BLIMP_W, BLIMP_H).data;
-  const solid = (x, y) => x >= 0 && x < BLIMP_W && y >= 0 && y < BLIMP_H
-    && propData[(y * BLIMP_W + x) * 4 + 3] !== 0;
+  let mask = new Uint8Array(BLIMP_W * BLIMP_H);
+  for (let i = 0; i < mask.length; i++) mask[i] = propData[i * 4 + 3] !== 0 ? 1 : 0;
   g.fillStyle = COLORS.black;
-  for (let y = 0; y < BLIMP_H; y++) {
-    for (let x = 0; x < BLIMP_W; x++) {
-      if (solid(x, y)) continue;
-      if (solid(x - 1, y) || solid(x + 1, y) || solid(x, y - 1) || solid(x, y + 1)) {
+  for (let pass = 0; pass < 2; pass++) {
+    const next = mask.slice();
+    for (let y = 0; y < BLIMP_H; y++) {
+      for (let x = 0; x < BLIMP_W; x++) {
+        const i = y * BLIMP_W + x;
+        if (mask[i]) continue;
+        const touches = (x > 0 && mask[i - 1])
+          || (x < BLIMP_W - 1 && mask[i + 1])
+          || (y > 0 && mask[i - BLIMP_W])
+          || (y < BLIMP_H - 1 && mask[i + BLIMP_W]);
+        if (!touches) continue;
+        next[i] = 1;
         g.fillRect(x, y, 1, 1);
       }
     }
+    mask = next;
   }
   g.drawImage(prop, 0, 0);
 
@@ -707,7 +706,7 @@ function updateDead(dt) {
 function updateMenu(dt) {
   game.worldScroll += SPEED_BASE * 0.55 * dt;
   game.elapsed += dt;
-  game.playerY = H / 2 - 16 + Math.sin(game.elapsed * 1.7) * 6;
+  game.playerY = menuPromptTop() + 3.5 + Math.sin(game.elapsed * 1.7) * 6;
 }
 
 function updateParticles(dt) {
@@ -940,6 +939,16 @@ function drawGameTitle(g) {
   }
 }
 
+const MENU_BOARD_TOP = 98;
+
+// Vertical midpoint of the gap between the title and the TODAY panel, minus
+// half a 7 px glyph so the blinking prompt sits exactly in the middle.
+function menuPromptTop() {
+  const layout = titleLayout();
+  const titleBottom = layout.y + (layout.lines.length - 1) * layout.lineHeight + 7 * layout.scale;
+  return Math.round((titleBottom + MENU_BOARD_TOP) / 2 - 3.5);
+}
+
 function boardRows() {
   return board.tab === 'alltime' ? board.alltime.scores : board.today.scores;
 }
@@ -947,10 +956,9 @@ function boardRows() {
 function drawMenu(g) {
   dim(g, 0.35);
   drawGameTitle(g);
-  text(g, 'A PIXEL ARCADE', W / 2, 60, 1, COLORS.white, { align: 'center' });
 
   const blink = Math.floor(game.elapsed * 2) % 2 === 0;
-  if (blink) text(g, 'PRESS SPACE TO FLY', W / 2, 80, 1, COLORS.brightWhite, { align: 'center' });
+  if (blink) text(g, 'PRESS SPACE TO FLY', W / 2, menuPromptTop(), 1, COLORS.brightWhite, { align: 'center' });
 
   const rows = board.today.scores;
   if (board.offline) {
@@ -960,8 +968,8 @@ function drawMenu(g) {
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 106, 1, COLORS.white, { align: 'center' });
   } else {
-    drawPanel(g, 46, 98, W - 92, 62);
-    text(g, 'TODAY TOP 5', W / 2, 102, 1, COLORS.white, { align: 'center' });
+    drawPanel(g, 46, MENU_BOARD_TOP, W - 92, 62);
+    text(g, 'TODAY TOP 5', W / 2, MENU_BOARD_TOP + 4, 1, COLORS.white, { align: 'center' });
     rows.slice(0, 5).forEach((row, i) => {
       const y = 114 + i * 9;
       text(g, '#' + (i + 1), 50, y, 1, COLORS.white);
