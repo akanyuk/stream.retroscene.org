@@ -28,14 +28,12 @@ if ($const['chatEnabled'] && $ssoSecret !== '' && isset($_COOKIE['stream_chat'])
 }
 
 $saving = $const['chatEnabled'] && $ssoSecret !== '';
-$loginUrl = rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode('/');
 
 $config = array(
         'title' => $gameTitle,
         'api' => '/game/api.php',
         'user' => $gameUser,
         'saving' => $saving,
-        'loginUrl' => $loginUrl,
 );
 ?>
 <!doctype html>
@@ -50,13 +48,6 @@ $config = array(
 <div id="game-stage">
         <canvas id="c" width="320" height="180" aria-label="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> game field"></canvas>
 </div>
-<?php if ($gameUser === null): ?>
-<div id="game-status">
-<?php if ($saving): ?><a href="<?php echo htmlspecialchars($loginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
-<?php else: ?>Scores are read-only
-<?php endif; ?>
-</div>
-<?php endif; ?>
 <div id="diag" aria-hidden="true">{}</div>
 <script>
 window.gameConfig = <?php echo json_encode($config, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE); ?>;

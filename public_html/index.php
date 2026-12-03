@@ -95,7 +95,7 @@ include __DIR__.'/includes/header.php';
                                                 </div>
                                                 <div id="offline-live" class="offline-live" hidden>
                                                         <span>Stream is live</span>
-                                                        <button id="offline-watch-live" class="btn btn-primary btn-sm" type="button">Watch live</button>
+                                                        <button id="offline-watch-live" class="btn btn-danger btn-sm" type="button">Watch live</button>
                                                 </div>
                                         </div>
                                 </div>

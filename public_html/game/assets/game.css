@@ -7,7 +7,7 @@ html, body {
 }
 body {
   display: grid;
-  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-rows: minmax(0, 1fr);
   justify-items: center;
   align-items: center;
   color: #d7d7d7;
@@ -27,22 +27,6 @@ body {
   image-rendering: crisp-edges;
   touch-action: none;
   outline: none;
-}
-#game-status {
-  width: 100%;
-  box-sizing: border-box;
-  padding: 4px 8px;
-  background: #000000;
-  color: #b9b9c9;
-  font-size: 11px;
-  line-height: 1.4;
-  text-align: center;
-  letter-spacing: 0.04em;
-}
-#game-status a {
-  color: #ffd166;
-  text-decoration: underline;
-  text-underline-offset: 2px;
 }
 #diag {
   position: absolute;

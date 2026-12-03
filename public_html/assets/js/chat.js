@@ -110,9 +110,37 @@
       return '';
     }
     try {
-      return date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+      return date.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' });
     } catch (error) {
       return pad(date.getHours()) + ':' + pad(date.getMinutes());
+    }
+  }
+
+  /**
+   * Full local date and time for the native tooltip.
+   */
+  function formatFullTime(posted) {
+    var seconds = Number(posted);
+    if (!isFinite(seconds) || seconds <= 0) {
+      return '';
+    }
+    var date = new Date(seconds * 1000);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    try {
+      return date.toLocaleString(undefined, {
+        year: 'numeric',
+        month: '2-digit',
+        day: '2-digit',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+        timeZoneName: 'short',
+      });
+    } catch (error) {
+      return pad(date.getDate()) + '.' + pad(date.getMonth() + 1) + '.' + date.getFullYear()
+        + ' ' + pad(date.getHours()) + ':' + pad(date.getMinutes()) + ':' + pad(date.getSeconds());
     }
   }
 
@@ -291,6 +319,10 @@
     var time = document.createElement('span');
     time.className = 'chat-message-time';
     time.textContent = formatTime(record.posted);
+    var fullTime = formatFullTime(record.posted);
+    if (fullTime !== '') {
+      time.title = fullTime;
+    }
 
     head.appendChild(name);
     head.appendChild(document.createTextNode(' · '));
@@ -373,6 +405,18 @@
 
   function scrollToBottom() {
     dom.messages.scrollTop = dom.messages.scrollHeight;
+  }
+
+  /**
+   * Re-pins the feed after a layout change (for example the composer becoming
+   * visible), which can shrink the scroll container after the first scroll.
+   */
+  function scrollToBottomSoon() {
+    if (typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(scrollToBottom);
+    } else {
+      window.setTimeout(scrollToBottom, 0);
+    }
   }
 
   function hideNewPill() {
@@ -509,6 +553,7 @@
   }
 
   function showLogin() {
+    var nearBottom = isNearBottom();
     if (dom.form) {
       dom.form.hidden = true;
     }
@@ -518,15 +563,22 @@
     if (dom.loginLink) {
       dom.loginLink.href = chatEventsBase + '/sso?return_to=' + encodeURIComponent(window.location.href);
     }
+    if (nearBottom) {
+      scrollToBottomSoon();
+    }
   }
 
   function showComposer() {
+    var nearBottom = isNearBottom();
     if (dom.login) {
       dom.login.hidden = true;
     }
     if (dom.form) {
       dom.form.hidden = false;
       autosize();
+    }
+    if (nearBottom) {
+      scrollToBottomSoon();
     }
   }
 

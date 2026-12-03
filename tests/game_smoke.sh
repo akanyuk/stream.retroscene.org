@@ -15,12 +15,19 @@ echo "ok - /game/ renders"
 grep -q 'window.gameConfig' <(curl -fsS "$BASE/game/")
 echo "ok - config is injected"
 PAGE="$(curl -fsS "$BASE/game/")"
-if printf '%s' "$PAGE" | grep -q 'Log in via events to save scores'; then
-  printf '%s' "$PAGE" | grep -q '"saving":true'
-  echo "ok - guests see the saving capability"
-else
-  echo "ok - guest saving capability # SKIP (chat disabled or no secret)"
+SAVING="$(printf '%s' "$PAGE" | sed -n 's/.*"saving":\(true\|false\).*/\1/p' | head -1)"
+test -n "$SAVING"
+echo "ok - game reports saving capability ($SAVING)"
+if printf '%s' "$PAGE" | grep -q 'id="game-status"'; then
+  echo "not ok - bottom game status is still present"
+  exit 1
 fi
+echo "ok - no bottom game status"
+if printf '%s' "$PAGE" | grep -q 'Log in via events to save scores'; then
+  echo "not ok - login prompt is still inside the game"
+  exit 1
+fi
+echo "ok - no login prompt inside the game"
 node --check "$ROOT/public_html/game/assets/game.js"
 echo "ok - game.js parses"
 timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir="$TMP/profile" --window-size=1280,720 --virtual-time-budget=3000 --dump-dom "$BASE/game/" >"$TMP/dom.html" 2>"$TMP/chrome.log"

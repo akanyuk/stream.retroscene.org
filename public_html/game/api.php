@@ -108,7 +108,7 @@ function gameApiJsonBody(int $limit): ?array {
 /**
  * Builds the public `boards` payload from loaded rows.
  */
-function gameApiBoards(array $today, array $alltime, int $now, string $tz, ?array $user, bool $saving): array {
+function gameApiBoards(array $today, array $alltime, int $now, string $tz, ?array $user, ?array $me, bool $saving): array {
     return array(
         'ok' => true,
         'today' => array(
@@ -119,6 +119,7 @@ function gameApiBoards(array $today, array $alltime, int $now, string $tz, ?arra
             'scores' => gamePublicBoard($alltime),
         ),
         'user' => $user,
+        'me' => $me,
         'saving' => $saving,
     );
 }
@@ -153,14 +154,19 @@ if ($action === 'boards') {
         gameApiFail(503, 'Storage unavailable');
     }
     $user = null;
+    $me = null;
     if ($saving) {
         $session = gameApiSession($cookie, $ssoSecret, $now);
         if ($session !== null) {
             $user = array('name' => $session['name']);
+            $me = array(
+                'today' => gameUserBoard($today, $session['uid']),
+                'alltime' => gameUserBoard($alltime, $session['uid']),
+            );
         }
     }
     gameStorePrune($dir, $now, $tz);
-    gameApiRespond(200, gameApiBoards($today, $alltime, $now, $tz, $user, $saving));
+    gameApiRespond(200, gameApiBoards($today, $alltime, $now, $tz, $user, $me, $saving));
 }
 
 if ($action === 'start') {
@@ -278,6 +284,10 @@ if ($action === 'finish') {
         'improved' => array(
             'today' => (bool) $result['today']['improved'],
             'alltime' => (bool) $result['alltime']['improved'],
+        ),
+        'me' => array(
+            'today' => gameUserBoard($today, $session['uid']),
+            'alltime' => gameUserBoard($alltime, $session['uid']),
         ),
         'boards' => array(
             'today' => array(

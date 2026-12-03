@@ -150,3 +150,19 @@ function gamePublicBoard(array $rows): array {
     }
     return $public;
 }
+
+/**
+ * The signed-in player's own row on a full, already sorted board: score and
+ * 1-based rank, without exposing the uid.
+ */
+function gameUserBoard(array $rows, int $uid): ?array {
+    foreach ($rows as $index => $row) {
+        if (isset($row['uid']) && (int) $row['uid'] === $uid) {
+            return array(
+                'score' => (int) $row['score'],
+                'rank' => $index + 1,
+            );
+        }
+    }
+    return null;
+}

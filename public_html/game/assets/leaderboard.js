@@ -15,6 +15,7 @@
     offline: false,
     saving: config.saving === true,
     user: config.user || null,
+    me: null,
     today: { date: '', scores: [] },
     alltime: { scores: [] },
     tab: 'today',
@@ -30,6 +31,7 @@
     if (!data || data.ok !== true) return false;
     if (typeof data.saving === 'boolean') state.saving = data.saving;
     state.user = data.user && typeof data.user.name === 'string' ? { name: data.user.name } : null;
+    state.me = data.me && typeof data.me === 'object' ? data.me : null;
     const today = data.today && typeof data.today === 'object' ? data.today : {};
     const alltime = data.alltime && typeof data.alltime === 'object' ? data.alltime : {};
     state.today = {
@@ -132,6 +134,7 @@
       };
       state.loaded = true;
       state.offline = false;
+      state.me = data.me && typeof data.me === 'object' ? data.me : state.me;
       const ranks = data.ranks || {};
       const improved = data.improved || {};
       return {

@@ -39,6 +39,12 @@ assert_same('improvement inside top 10 is silent', null, gameAnnouncementText('V
 assert_same('public board strips uid', [['name' => 'Ada', 'score' => 20, 'ts' => 1000]], gamePublicBoard([
     ['uid' => 7, 'name' => 'Ada', 'score' => 20, 'ts' => 1000],
 ]));
+assert_same('user board finds score and rank', ['score' => 20, 'rank' => 1], gameUserBoard([
+    ['uid' => 7, 'name' => 'Ada', 'score' => 20, 'ts' => 1000],
+], 7));
+assert_same('user board misses another uid', null, gameUserBoard([
+    ['uid' => 7, 'name' => 'Ada', 'score' => 20, 'ts' => 1000],
+], 8));
 
 echo "\n$assertions assertions, $failures failure(s)\n";
 exit($failures === 0 ? 0 : 1);
