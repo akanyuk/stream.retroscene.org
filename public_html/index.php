@@ -38,9 +38,9 @@ $chatReturnTo = $chatScheme.'://'.(isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP
 
 $gameTitle = $const['gameTitle'] ?? 'ZEPPELIN RUN';
 
-// The offline panel status line only needs the signed-in display name. The
-// chat cookie is decoded only when the chat is on and the secret exists; the
-// uid and the secret are never rendered or exported.
+// The offline panel only needs to know whether the visitor is signed in so it
+// can hide the login prompt. The chat cookie is decoded only when the chat is
+// on and the secret exists; the uid, name and secret are never rendered.
 require_once __DIR__.'/includes/chat_token.php';
 $siteConfig = @include __DIR__.'/../site-config.php';
 if (!is_array($siteConfig)) {
@@ -49,11 +49,11 @@ if (!is_array($siteConfig)) {
 $chatSsoSecret = isset($siteConfig['chatSsoSecret']) && is_string($siteConfig['chatSsoSecret'])
         ? $siteConfig['chatSsoSecret']
         : '';
-$offlineUser = null;
+$offlineAuthed = false;
 if ($const['chatEnabled'] && $chatSsoSecret !== '' && isset($_COOKIE['stream_chat']) && is_string($_COOKIE['stream_chat'])) {
         $claims = chatCookieDecode($_COOKIE['stream_chat'], $chatSsoSecret, time());
         if ($claims !== null) {
-                $offlineUser = array('name' => $claims['name']);
+                $offlineAuthed = true;
         }
 }
 $offlineSaving = $const['chatEnabled'] && $chatSsoSecret !== '';
@@ -76,28 +76,26 @@ include __DIR__.'/includes/header.php';
                                                         <div id="offline-intro">
                                                                 <div class="offline-title">Stream is offline</div>
                                                                 <div class="offline-note">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?> while you wait.</div>
+<?php if (!$offlineAuthed && $offlineSaving): ?>
+                                                                <div id="offline-user" class="offline-user">
+                                                                        <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
+                                                                </div>
+<?php elseif (!$offlineSaving): ?>
+                                                                <div id="offline-user" class="offline-user">Scores are read-only</div>
+<?php endif; ?>
                                                                 <button id="offline-play" class="btn btn-primary" type="button">Play <?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></button>
 <?php if (!empty($files)): $latest = $files[0]; ?>
                                                                 <a id="offline-recording" class="btn btn-secondary btn-sm" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
 <?php endif; ?>
-                                                                <div id="offline-user" class="offline-user">
-<?php if ($offlineUser !== null): ?>
-                                                                        Playing as <strong><?php echo htmlspecialchars($offlineUser['name'], ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></strong>
-<?php elseif ($offlineSaving): ?>
-                                                                        <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
-<?php else: ?>
-                                                                        Scores are read-only
-<?php endif; ?>
-                                                                </div>
                                                         </div>
                                                         <div id="offline-game" hidden>
                                                                 <button id="offline-game-close" type="button">× Close game</button>
                                                                 <iframe id="offline-game-frame" data-src="/game/" title="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></iframe>
                                                         </div>
-                                                        <div id="offline-live" class="offline-live" hidden>
-                                                                <span>Stream is live</span>
-                                                                <button id="offline-watch-live" class="btn btn-primary btn-sm" type="button">Watch live</button>
-                                                        </div>
+                                                </div>
+                                                <div id="offline-live" class="offline-live" hidden>
+                                                        <span>Stream is live</span>
+                                                        <button id="offline-watch-live" class="btn btn-primary btn-sm" type="button">Watch live</button>
                                                 </div>
                                         </div>
                                 </div>
@@ -149,7 +147,7 @@ window.streamLive = {
 };
 window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 </script>
-<script src="/assets/js/chat.js"></script>
+<script src="/assets/js/chat.js?v=<?php echo (int) @filemtime(__DIR__.'/assets/js/chat.js'); ?>"></script>
                 </main>
         </div>
 
@@ -157,35 +155,54 @@ window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | J
 const player = document.getElementById('vid1') ? videojs('vid1') : null;
 const liveStatsUrl = '/stats.php?live=1';
 
-<?php if ($viewingRecording): ?>
-if (player) {
-        player.ready(function () {
-                player.muted(true);
-                var playPromise = player.play();
+function startUnmuted(instance) {
+        if (!instance) {
+                return;
+        }
+        instance.ready(function () {
+                instance.muted(false);
+                var playPromise = instance.play();
                 if (playPromise && playPromise.catch) {
-                        playPromise.catch(function () {});
+                        playPromise.catch(function () {
+                                // Browsers block unmuted autoplay; fall back to
+                                // muted playback and unmute on the first gesture.
+                                instance.muted(true);
+                                var mutedPlay = instance.play();
+                                if (mutedPlay && mutedPlay.catch) {
+                                        mutedPlay.catch(function () {});
+                                }
+                                function unmute() {
+                                        instance.muted(false);
+                                        document.removeEventListener('pointerdown', unmute);
+                                        document.removeEventListener('keydown', unmute);
+                                }
+                                document.addEventListener('pointerdown', unmute, { once: true });
+                                document.addEventListener('keydown', unmute, { once: true });
+                        });
                 }
         });
 }
-<?php endif; ?>
+startUnmuted(player);
 
+window.streamIsOnline = false;
 setInterval(updateNumViewers, 10000);
 updateNumViewers();
 function updateNumViewers() {
-        if (document.body.getAttribute('data-viewing') === 'recording') {
+        var liveLink = document.getElementById('nav-live');
+        if (!liveLink || document.body.getAttribute('data-viewing') === 'recording') {
+                return;
+        }
+        if (!window.streamIsOnline) {
+                liveLink.textContent = 'Live (0)';
                 return;
         }
         fetch(liveStatsUrl).then(response => response.json()).then(response => {
-                var liveLink = document.getElementById('nav-live');
-                if (!liveLink) {
-                        return;
-                }
                 var count = response.streams && response.streams.main != undefined ? response.streams.main : 0;
                 liveLink.textContent = 'Live (' + count + ')';
         }).catch(function () {});
 }
 </script>
-<script src="/assets/js/live.js"></script>
+<script src="/assets/js/live.js?v=<?php echo (int) @filemtime(__DIR__.'/assets/js/live.js'); ?>"></script>
 
 </body>
 </html>

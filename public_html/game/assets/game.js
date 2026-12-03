@@ -29,8 +29,16 @@ const BLIMP_PY = 16;
 const HIT_W = 14;           // hitbox noticeably smaller than the sprite
 const HIT_H = 8;
 
-// The flat non-Spectrum sky.
-const BG = '#0b1020';
+// The black sky and the non-Spectrum environment accents.
+const BG = '#000000';
+const SILHOUETTE = '#0b1020';
+const BOARD_BORDER = '#3a3a3a';
+const PAVEMENT = {
+  base: '#555555',
+  light: '#666666',
+  grout: '#303030',
+  top: '#8a8a8a',
+};
 
 // The 15 ZX Spectrum colours.
 const COLORS = {
@@ -498,7 +506,7 @@ function maybeSubmit(score) {
   }).then((result) => {
     if (!result) {
       game.saveState = 'error';
-      toast('NOT SAVED');
+      toast('COULD NOT SAVE');
       return;
     }
     game.rankToday = result.today;
@@ -509,7 +517,7 @@ function maybeSubmit(score) {
     window.GameBoard.load();
   }).catch(() => {
     game.saveState = 'error';
-    toast('NOT SAVED');
+    toast('COULD NOT SAVE');
   });
 }
 
@@ -699,7 +707,7 @@ function drawSky(g) {
 
 function drawSkyline(g) {
   const off = (game.worldScroll * 0.45) % SKYLINE.total;
-  g.fillStyle = COLORS.blue;
+  g.fillStyle = SILHOUETTE;
   for (let pass = 0; pass < 2; pass++) {
     for (const seg of SKYLINE) {
       const x = Math.round(seg.x - off + pass * SKYLINE.total);
@@ -719,31 +727,14 @@ function drawBuilding(g, b) {
   const colTop = 0;
   const colBot = H - GROUND_H;
 
-  // Building bodies.
-  g.fillStyle = COLORS.brightBlue;
+  // Flat silhouettes in the old background colour.
+  g.fillStyle = SILHOUETTE;
   g.fillRect(x, colTop, BUILDING_W, gapTop);
   g.fillRect(x, gapBot, BUILDING_W, colBot - gapBot);
 
   // Gap lips — wider than the body so the opening reads clearly.
   g.fillRect(x - 2, gapTop - 4, BUILDING_W + 4, 4);
   g.fillRect(x - 2, gapBot, BUILDING_W + 4, 4);
-
-  // Black shadow outline on the outside, cyan rim on the inside.
-  g.fillStyle = COLORS.black;
-  g.fillRect(x - 3, gapTop - 5, BUILDING_W + 6, 1);
-  g.fillRect(x - 3, gapBot + 4, BUILDING_W + 6, 1);
-  g.fillRect(x - 3, colTop, 1, gapTop - 4);
-  g.fillRect(x + BUILDING_W + 2, colTop, 1, gapTop - 4);
-  g.fillRect(x - 3, gapBot + 5, 1, colBot - gapBot - 5);
-  g.fillRect(x + BUILDING_W + 2, gapBot + 5, 1, colBot - gapBot - 5);
-
-  g.fillStyle = COLORS.brightCyan;
-  g.fillRect(x, colTop, 1, gapTop - 4);
-  g.fillRect(x + BUILDING_W - 1, colTop, 1, gapTop - 4);
-  g.fillRect(x - 2, gapTop - 4, BUILDING_W + 4, 1);
-  g.fillRect(x - 2, gapBot + 3, BUILDING_W + 4, 1);
-  g.fillRect(x, gapBot + 4, 1, colBot - gapBot - 4);
-  g.fillRect(x + BUILDING_W - 1, gapBot + 4, 1, colBot - gapBot - 4);
 
   // Windows — solid palette colours, no alpha.
   for (let wy = 8; wy < colBot - 8; wy += 9) {
@@ -762,16 +753,28 @@ function drawBuilding(g, b) {
 
 function drawGround(g) {
   const y = H - GROUND_H;
-  g.fillStyle = COLORS.green;
+  const tileW = 16;
+  const tileH = 7;
+  const off = Math.floor(game.worldScroll) % 24;
+
+  // Dark grout under the pavement tiles.
+  g.fillStyle = PAVEMENT.grout;
   g.fillRect(0, y, W, GROUND_H);
-  g.fillStyle = COLORS.brightGreen;
+  g.fillStyle = PAVEMENT.top;
   g.fillRect(0, y, W, 1);
-  // Street lights.
-  const off = game.worldScroll % 16;
-  g.fillStyle = COLORS.yellow;
-  for (let x = -16; x < W + 16; x += 16) {
-    g.fillRect(Math.round(x - off), y + 5, 1, 1);
-    g.fillRect(Math.round(x - off) + 8, y + 9, 1, 1);
+
+  // Two offset rows of grey paving stones.
+  for (let row = 0; row < 2; row++) {
+    const rowY = y + 1 + row * tileH;
+    const rowOff = row ? tileW / 2 : 0;
+    for (let x = -tileW * 2; x < W + tileW; x += tileW) {
+      const px = Math.round(x - off + rowOff);
+      const shade = ((Math.floor((x + off) / tileW) + row) & 1)
+        ? PAVEMENT.light
+        : PAVEMENT.base;
+      g.fillStyle = shade;
+      g.fillRect(px + 1, rowY, tileW - 2, tileH - 1);
+    }
   }
 }
 
@@ -835,6 +838,16 @@ function dim(g, a) {
   g.fillRect(0, 0, W, H);
 }
 
+function drawPanel(g, x, y, w, h) {
+  g.fillStyle = COLORS.black;
+  g.fillRect(x, y, w, h);
+  g.fillStyle = BOARD_BORDER;
+  g.fillRect(x, y, w, 1);
+  g.fillRect(x, y + h - 1, w, 1);
+  g.fillRect(x, y, 1, h);
+  g.fillRect(x + w - 1, y, 1, h);
+}
+
 function titleLayout() {
   const title = String((window.gameConfig && window.gameConfig.title) || 'ZEPPELIN RUN').toUpperCase();
   const limit = W - 24;
@@ -880,8 +893,7 @@ function drawMenu(g) {
   } else if (rows.length === 0) {
     text(g, 'NO SCORES YET', W / 2, 112, 1, COLORS.white, { align: 'center' });
   } else {
-    g.fillStyle = COLORS.black;
-    g.fillRect(46, 104, W - 92, 60);
+    drawPanel(g, 46, 104, W - 92, 60);
     text(g, 'TODAY TOP 5', W / 2, 108, 1, COLORS.white, { align: 'center' });
     rows.slice(0, 5).forEach((row, i) => {
       const y = 120 + i * 9;
@@ -919,12 +931,11 @@ function drawDead(g) {
     text(g, 'SAVED - NOT IN TOP 10', W / 2, 74, 1, COLORS.white, { align: 'center' });
   } else if (game.saveState === 'best') {
     text(g, 'BEST - NOT IN TOP 10', W / 2, 74, 1, COLORS.white, { align: 'center' });
-  } else {
-    text(g, 'NOT SAVED', W / 2, 74, 1, COLORS.white, { align: 'center' });
+  } else if (game.saveState === 'error') {
+    text(g, 'COULD NOT SAVE', W / 2, 74, 1, COLORS.white, { align: 'center' });
   }
 
-  g.fillStyle = COLORS.black;
-  g.fillRect(46, 84, W - 92, 58);
+  drawPanel(g, 46, 84, W - 92, 58);
   text(g, 'TODAY TOP 5', W / 2, 86, 1, COLORS.white, { align: 'center' });
   const rows = board.today.scores;
   if (board.offline) {
@@ -949,6 +960,7 @@ function drawDead(g) {
 
 function drawBoard(g) {
   dim(g, 0.72);
+  drawPanel(g, 4, 4, W - 8, H - 8);
 
   const todayColor = board.tab === 'today' ? COLORS.brightYellow : COLORS.white;
   const allColor = board.tab === 'alltime' ? COLORS.brightYellow : COLORS.white;

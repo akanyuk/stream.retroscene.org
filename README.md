@@ -52,7 +52,7 @@ cp .env.example .env
 make up
 ```
 
-Open <http://localhost/> after a few seconds; the test stream needs a moment to write its first HLS segments. The live player autoplays muted, as required by browser autoplay policies.
+Open <http://localhost/> after a few seconds; the test stream needs a moment to write its first HLS segments. The live player attempts unmuted autoplay and falls back to muted playback (unmuting on the first click/key) when the browser blocks sound.
 
 ```bash
 make down   # stop containers

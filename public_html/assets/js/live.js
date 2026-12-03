@@ -205,9 +205,18 @@
       var wasOnline = streamState.online;
       streamState.online = online;
       streamState.known = true;
+      window.streamIsOnline = online;
+      if (typeof window.updateNumViewers === 'function') {
+        window.updateNumViewers();
+      }
       if (document.body.getAttribute('data-viewing') === 'recording') {
         livePending = false;
         setOffline(false);
+        if (offlineLive) {
+          // The banner lives outside the offline panel so it can stay visible
+          // over a recording without dimming it.
+          offlineLive.hidden = !online;
+        }
         return;
       }
       if (online) {
@@ -234,8 +243,16 @@
     }).catch(function () {
       streamState.online = false;
       streamState.known = true;
+      window.streamIsOnline = false;
       livePending = false;
-      if (document.body.getAttribute('data-viewing') !== 'recording') {
+      if (typeof window.updateNumViewers === 'function') {
+        window.updateNumViewers();
+      }
+      if (document.body.getAttribute('data-viewing') === 'recording') {
+        if (offlineLive) {
+          offlineLive.hidden = true;
+        }
+      } else {
         setOffline(true);
         video.pause();
       }
@@ -290,6 +307,9 @@
       return false;
     }
     setOffline(false);
+    if (offlineLive) {
+      offlineLive.hidden = !streamState.online;
+    }
     startPlayback({ src: '/rec/' + encodeURIComponent(file), type: 'video/mp4' });
     setViewingState(true, link);
     setNav(true);

@@ -235,9 +235,8 @@ main.inner.cover {
 
 .offline-live {
   position: absolute;
-  bottom: .75rem;
-  left: 50%;
-  transform: translateX(-50%);
+  top: .5rem;
+  left: .5rem;
   z-index: 4;
   display: flex;
   align-items: center;
@@ -257,11 +256,6 @@ main.inner.cover {
 .offline-user {
   font-size: .85rem;
   color: #b9b9c9;
-}
-
-.offline-user strong {
-  color: #f2f2f2;
-  font-weight: 600;
 }
 
 .offline-user a {
@@ -296,6 +290,12 @@ main.inner.cover {
 
 .video-js .vjs-live-control {
   color: #ff4d5e;
+}
+
+/* The offline panel already explains an absent stream; hide video.js's own
+   "media could not be loaded" modal. */
+.video-js .vjs-error-display {
+  display: none !important;
 }
 
 @media (min-width: 992px) {

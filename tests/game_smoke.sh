@@ -7,7 +7,7 @@ TMP="$(mktemp -d)"
 SRV=""
 cleanup() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
-php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" >"$TMP/server.log" 2>&1 &
+GAME_DATA_DIR="$TMP/game" GAME_SKIP_ANNOUNCE=1 php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" >"$TMP/server.log" 2>&1 &
 SRV=$!
 for _ in $(seq 1 100); do curl -fsS "$BASE/game/" >/dev/null 2>&1 && break; sleep 0.05; done
 curl -fsS "$BASE/game/" | grep -q 'id="game-stage"'

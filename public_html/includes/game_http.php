@@ -132,7 +132,7 @@ function gameAnnouncementText(string $player, int $score, array $result): ?strin
  */
 function gameSystemAuthor(string $gameTitle): string {
     $title = gameCleanName($gameTitle, GAME_TITLE_MAX);
-    return '🏆 '.($title === null ? 'ZEPPELIN RUN' : $title);
+    return $title === null ? 'ZEPPELIN RUN' : $title;
 }
 
 /**

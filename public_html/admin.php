@@ -822,7 +822,7 @@ adminPageStart('Stream admin');
                 <thead>
                         <tr>
                                 <th scope="col">#</th>
-                                <th scope="col">Author</th>
+                                <th scope="col">User</th>
                                 <th scope="col" class="text-end">Score</th>
                                 <th scope="col">Time</th>
                                 <th scope="col" class="text-end"></th>
@@ -865,7 +865,7 @@ adminPageStart('Stream admin');
                 <thead>
                         <tr>
                                 <th scope="col">#</th>
-                                <th scope="col">Author</th>
+                                <th scope="col">User</th>
                                 <th scope="col" class="text-end">Score</th>
                                 <th scope="col">Time</th>
                                 <th scope="col" class="text-end"></th>
