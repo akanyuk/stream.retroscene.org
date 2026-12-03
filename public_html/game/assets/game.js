@@ -303,9 +303,10 @@ function makeBlimp(frame) {
   g.fillRect(cx - 6, cy + 12, 12, 1);
 
   // Propeller: a side-view spinning disc. The silhouette is a steady dithered
-  // ellipse with two white blade streaks that sweep half a turn per cycle.
+  // ellipse with two white blade streaks that sweep 60° per frame and reach
+  // one pixel past the rim.
   const px = Math.round(cx + rx + 4);
-  const discRx = 4;
+  const discRx = 3;
   const discRy = 6;
   const insideDisc = (x, y) => {
     return Math.pow((x - px) / discRx, 2) + Math.pow((y - cy) / discRy, 2) <= 1;
@@ -328,12 +329,13 @@ function makeBlimp(frame) {
       }
     }
   }
-  const angle = (frame / PROP_FRAMES) * Math.PI;
+  const angle = (frame * Math.PI) / 3;
   const bladeX = Math.sin(angle);
   const bladeY = Math.cos(angle);
+  const bladeEnd = 1 + 1 / Math.hypot(discRx * bladeX, discRy * bladeY);
   g.fillStyle = COLORS.brightWhite;
   for (const dir of [1, -1]) {
-    for (let t = 0.2; t <= 1.001; t += 0.09) {
+    for (let t = 0.2; t <= bladeEnd + 1e-6; t += 0.09) {
       const x = Math.round(px + dir * discRx * bladeX * t);
       const y = Math.round(cy - dir * discRy * bladeY * t);
       g.fillRect(x, y, 1, 1);
