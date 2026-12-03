@@ -343,12 +343,6 @@
     });
   }
 
-  if (navRecordings) {
-    navRecordings.addEventListener('click', function () {
-      closeGame();
-    });
-  }
-
   if (offlineRecording) {
     offlineRecording.addEventListener('click', function (event) {
       event.preventDefault();
