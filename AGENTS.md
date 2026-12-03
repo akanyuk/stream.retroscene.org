@@ -8,7 +8,7 @@ service units, drift, and verification steps.
 
 ## Project Overview
 
-A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It is a single-page player (`/`): a full-width layout with the live HLS player and chat side by side, and a recordings archive in a right offcanvas panel; old `/recordings` links 301-redirect to `/?file=…`. While the stream is down, the offline panel offers the ZEPPELIN RUN game at `/game/` with global TODAY and ALL TIME leaderboards served by `/game/api.php`; see “Game” below. There is also a password-protected admin at `/admin` reachable by its direct link only (no navigation entry). The chat uses events.retroscene.org accounts through a signed SSO handoff; see “Chat” below. Branding defaults and the HLS URL live in `public_html/const.php`; the untracked `site-config.php` at the repo root overrides branding and holds the admin password.
+A small, hand-written PHP site for the retroscene demo-party live stream, packaged to run in Docker. It is a single-page player (`/`): a full-width layout with the live HLS player and chat side by side, and a recordings archive in a right offcanvas panel; old `/recordings` links 301-redirect to `/?file=…`. While the stream is down, the offline panel offers the ZEPPELIN RUN game at `/game/` with global TODAY and ALL TIME leaderboards served by `/api/game`; see “Game” below. There is also a password-protected admin at `/admin` reachable by its direct link only (no navigation entry). The chat uses events.retroscene.org accounts through a signed SSO handoff; see “Chat” below. Branding defaults and the HLS URL live in `includes/const.php`; the untracked `site-config.php` at the repo root overrides branding and holds the admin password.
 
 There is no framework, database, or asset build. Frontend dependencies (Bootstrap, video.js) are committed locally. Docker Compose runs nginx, PHP 8.5-FPM, an ffmpeg service that loops `media/mf11.mp4` into a local test HLS stream, and a recorder that saves a fragment into `rec/` every hour. Recording media lives in `rec/` above the document root; chat runtime state lives in `var/chat/` and game boards in `var/game/`.
 
@@ -17,57 +17,58 @@ There is no framework, database, or asset build. Frontend dependencies (Bootstra
 ```text
 Browser
   └─ nginx :80 (published as ${STREAM_PORT:-80})
-       ├─ /, /stats.php, /recordings (301), /admin (rewrites), /chat.php, /game/, /game/api.php ──fastcgi──> php:9000 (PHP 8.5-FPM)
-       │     ├─ index.php ──> includes/header.php + /assets/js/chat.js + /assets/js/live.js
+       ├─ any dynamic path ──fastcgi──> php:9000 (PHP 8.5-FPM) → public_html/index.php (router)
+       │     ├─ / ──> includes/pages/live.php ──> includes/header.php + /assets/js/chat.js + /assets/js/live.js
        │     │    ├─ scandir ../rec/ ──> recordings offcanvas
-       │     │    ├─ fetch /stats.php every 10 s
-       │     │    └─ chat: fetch /chat.php?action=history every 3 s
-       │     ├─ recordings.php ── 301 ──> / or /?file=<name>
-       │     ├─ admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat and game moderation
-       │     ├─ chat.php ──> includes/chat_token.php + includes/chat_store.php ──> ../var/chat/
-       │     └─ game/api.php ──> includes/game_http.php + game_token.php + game_store.php ──> ../var/game/
+       │     │    ├─ fetch /api/stats every 10 s
+       │     │    └─ chat: fetch /api/chat?action=history every 3 s
+       │     ├─ /recordings ── 301 ──> / or /?file=<name>
+       │     ├─ /admin ──> includes/pages/admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat and game moderation
+       │     ├─ /api/chat ──> includes/pages/chat.php ──> includes/chat_token.php + includes/chat_store.php ──> ../var/chat/
+       │     └─ /api/game ──> includes/pages/game_api.php ──> includes/game_http.php + game_token.php + game_store.php ──> ../var/game/
        ├─ /rec/<file> ── static files from rec/ above the docroot
        ├─ /record/* ── 404 (manual rotation is local-only)
        ├─ /hls/main.m3u8, /hls/*.ts ── hls-data volume
 
-events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> /assets/js/chat.js ──> /chat.php?action=auth
+events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> /assets/js/chat.js ──> /api/chat?action=auth
 stream (ffmpeg) ── loops media/mf11.mp4 ── writes HLS ──> hls-data volume
 recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/test-*.mp4
-stats.php ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
+/api/stats ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
              └─ fallback: stream_vsid cookie + var/viewers.json
+
 ```
 
 - The nginx and PHP services bind-mount the project root to `/opt/www`; nginx sets `root /opt/www/public_html`.
-- There is no separate recordings page. nginx rewrites both `/recordings` and `/recordings/` to `public_html/recordings.php`, which 301-redirects to `/` (or `/?file=<name>`) so old links and bookmarks keep working.
-- `rec/` sits at the repository root, one level above `public_html/`. nginx serves it at `/rec/` with a location-level `root /opt/www`; PHP scans `__DIR__.'/../rec'`.
-- `public_html/index.php` is the single page: it scans `rec/`, validates `$_GET['file']` against that list, renders the player (live HLS or `/rec/<file>`), the chat panel, and the recordings offcanvas, then includes the shared header/footer. The nav `Live`/`Recordings` links are client-side: `/assets/js/live.js` swaps the video source, `document.title` and the `?file=` URL without a reload, and opens the offcanvas through Bootstrap.
-- `public_html/recordings.php` is now only a redirect controller: `/recordings` and `/recordings?file=<name>` become 301 to `/` and `/?file=<name>`.
-- `public_html/admin.php` is the admin entry point. nginx rewrites `/admin` and `/admin/` to it (direct link only; no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), renders its three sections (Branding, Recordings, Chat) as client-side tabs on one page with no content loading, requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `icon`, `iconLink`), and deletes finalized `rec/*.mp4` files individually or all at once. `header` may contain HTML and is rendered raw (admin-controlled, max 1000 characters); `titlePrefix` stays plain text. `icon` is an optional image URL or root-relative path, shown 32 px high and proportional before the header; `iconLink` is its optional http(s) target. When `icon` is empty but `iconLink` is set, the events favicon of that origin is used. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
-- `public_html/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/assets/js/chat.js` is the live-page client. Both are described in “Chat” below.
-- `public_html/includes/chat_token.php` verifies the events JWT and encodes/decodes the signed `stream_chat` cookie; token signing exists only for tests and fixtures. `public_html/includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
-- `public_html/includes/header.php` outputs the doctype, local CSS/JS, full-width header/nav (including the offcanvas trigger), and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`; `$viewingRecording` marks the Recordings nav item when the page was loaded with `?file=`. On `max-width: 991.98px` the nav collapses to inline-SVG Bootstrap Icons (`bi-broadcast`, `bi-collection-play`) pinned right, `[hls]` is hidden, and `<html class="has-chat">` marks the chat-enabled fixed viewport shell.
-- `public_html/index.php` also closes `<main>` and the layout, initializes `player`, autoplays a recording (live playback starts after the availability check), runs the viewer-count polling, and loads `/assets/js/live.js`.
-- `public_html/assets/js/live.js` owns the single-page switching: recording-link clicks, `Live` clicks, `popstate`, `?file=` deep links, nav active state and titles; it uses the `window.streamLive` config emitted by `index.php`; it also checks `HEAD /hls/main.m3u8` every 15 s, shows `#offline-panel` while the stream is absent (two stacked cards rendered by `index.php`: stream status with an optional latest-recording link, and the game invitation — an animated-blimp link to `/game/` plus the guest login/read-only status line; a plain activation opens the lazy iframe instead of following the link), and resumes live playback when the playlist appears. The “Stream is live” banner sits at the top-left of the frame and is also shown over a recording when the stream is available. The panel's game iframe is lazy: its `data-src` becomes `src` on the first Play and stays loaded, so closing and reopening keeps the paused run (closing posts `game-pause` into the iframe). Opening the recordings offcanvas does not close the game; choosing a recording or Watch live does. While a game is open the panel stays visible whatever the stream does; when the stream returns, a “Stream is live” banner appears and its Watch live button closes the game and resumes HLS.
-- `public_html/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
+- There is no separate recordings page. The router maps `/recordings` (and `/recordings/`) to `includes/pages/recordings.php`, which 301-redirects to `/` (or `/?file=<name>`) so old links and bookmarks keep working.
+- `rec/` sits at the repository root, one level above `public_html/`. nginx serves it at `/rec/` with a location-level `root /opt/www`; `includes/pages/live.php` scans `dirname(__DIR__, 2).'/rec'`.
+- `includes/pages/live.php` is the single page: it scans `rec/`, validates `$_GET['file']` against that list, renders the player (live HLS or `/rec/<file>`), the chat panel, and the recordings offcanvas, then includes the shared header/footer. The nav `Live`/`Recordings` links are client-side: `/assets/js/live.js` swaps the video source, `document.title` and the `?file=` URL without a reload, and opens the offcanvas through Bootstrap.
+- `includes/pages/recordings.php` is now only a redirect controller: `/recordings` and `/recordings?file=<name>` become 301 to `/` and `/?file=<name>`.
+- `includes/pages/admin.php` is the admin controller behind `/admin` (the router accepts `/admin` and `/admin/`; direct link only, no nav entry). It authenticates against the password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), renders its three sections (Branding, Recordings, Chat) as client-side tabs on one page with no content loading, requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `icon`, `iconLink`), and deletes finalized `rec/*.mp4` files individually or all at once. `header` may contain HTML and is rendered raw (admin-controlled, max 1000 characters); `titlePrefix` stays plain text. `icon` is an optional image URL or root-relative path, shown 32 px high and proportional before the header; `iconLink` is its optional http(s) target. When `icon` is empty but `iconLink` is set, the events favicon of that origin is used. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
+- `includes/pages/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/assets/js/chat.js` is the live-page client. Both are described in “Chat” below.
+- `includes/chat_token.php` verifies the events JWT and encodes/decodes the signed `stream_chat` cookie; token signing exists only for tests and fixtures. `includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
+- `includes/header.php` outputs the doctype, local CSS/JS, full-width header/nav (including the offcanvas trigger), and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`; `$viewingRecording` marks the Recordings nav item when the page was loaded with `?file=`. On `max-width: 991.98px` the nav collapses to inline-SVG Bootstrap Icons (`bi-broadcast`, `bi-collection-play`) pinned right, `[hls]` is hidden, and `<html class="has-chat">` marks the chat-enabled fixed viewport shell.
+- `includes/pages/live.php` also closes `<main>` and the layout, initializes `player`, autoplays a recording (live playback starts after the availability check), runs the viewer-count polling, and loads `/assets/js/live.js`.
+- `public_html/assets/js/live.js` owns the single-page switching: recording-link clicks, `Live` clicks, `popstate`, `?file=` deep links, nav active state and titles; it uses the `window.streamLive` config emitted by `includes/pages/live.php`; it also checks `HEAD /hls/main.m3u8` every 15 s, shows `#offline-panel` while the stream is absent (two stacked cards rendered by `includes/pages/live.php`: stream status with an optional latest-recording link, and the game invitation — an animated-blimp link to `/game/` plus the guest login/read-only status line; a plain activation opens the lazy iframe instead of following the link), and resumes live playback when the playlist appears. The “Stream is live” banner sits at the top-left of the frame and is also shown over a recording when the stream is available. The panel's game iframe is lazy: its `data-src` becomes `src` on the first Play and stays loaded, so closing and reopening keeps the paused run (closing posts `game-pause` into the iframe). Opening the recordings offcanvas does not close the game; choosing a recording or Watch live does. While a game is open the panel stays visible whatever the stream does; when the stream returns, a “Stream is live” banner appears and its Watch live button closes the game and resumes HLS.
+- `includes/pages/stats.php` prefers the production `hls-view-counter` backend at `http://127.0.0.1:9966/views` (unique IP + User-Agent pairs from `logs/access.log`, patched via `deploy/production/hls-view-counter-ip-ua.patch`). If that backend is unavailable or returns invalid JSON, it falls back to the page-ping counter: `?live=1` sets a `stream_vsid` cookie and records it in `var/viewers.json` for 60 seconds. It returns `{"streams":{"main":N}}` with `Cache-Control: no-store`.
 - The `stream` service runs `ffmpeg -re -stream_loop -1` on `media/mf11.mp4`, encodes H.264/AAC at the source resolution, and writes 2-second HLS segments (`hls_time 2`, `hls_list_size 6`, `delete_segments`) to the `hls-data` volume.
 - nginx mounts that volume read-only at `/opt/hls` and serves `/hls/` with HLS MIME types, `Cache-Control: no-cache`, and permissive CORS.
 - The `recorder` service continuously records `http://nginx/hls/main.m3u8` into `/tmp/current.mp4` with `-re -t $RECORD_INTERVAL` (default 3600 seconds), `-c copy`, and `+faststart`. When ffmpeg stops, the loop finalizes the file into `rec/test-YYYY-MM-DD-HH-MM-SS.mp4` and starts the next recording.
 - Manual rotation is local-only: `make record-cut` runs `docker compose exec -T recorder /usr/local/bin/record-cut`, which sends `SIGINT` to the current ffmpeg and waits for the new process. There is no HTTP control endpoint; nginx returns 404 for `/record/*`.
 - The recorder writes into the host `rec/` via `${WWW_ROOT}/rec:/rec` and uses the host `/etc/localtime` for filenames.
-- Production routing reference: `/home/marinov/ai/nginx.conf`. The Docker config mirrors its web routes (`/rec/`, `/stats.php`, static assets) and adds local HLS/recording; it does not run RTMP ingest.
+- The production vhost is documented in `PRODUCTION.md`: one `location = /index.php` FastCGI block plus `location / { try_files $uri /index.php$is_args$args; }`. The Docker config mirrors it and adds local HLS/recording; it does not run RTMP ingest.
 
 ### Chat
 
 The chat is one global room on `/`; it stays visible while a recording plays. Guests read the
 retained history; only users logged in to events.retroscene.org can post.
-The panel is rendered by `index.php` only when `$const['chatEnabled']` is true.
+The panel is rendered by `includes/pages/live.php` only when `$const['chatEnabled']` is true.
 
 | Method / URL | Purpose |
 |---|---|
 | `GET /` | live page; renders `#chat-panel` when chat is enabled |
-| `GET /chat.php?action=history&after_id=N` | public feed: `enabled`, `epoch`, `messages`, `deleted` |
-| `POST /chat.php?action=auth` | verify the events JWT and set the `stream_chat` cookie |
-| `POST /chat.php?action=post` | append one message (requires the chat cookie) |
+| `GET /api/chat?action=history&after_id=N` | public feed: `enabled`, `epoch`, `messages`, `deleted` |
+| `POST /api/chat?action=auth` | verify the events JWT and set the `stream_chat` cookie |
+| `POST /api/chat?action=post` | append one message (requires the chat cookie) |
 | `GET <chatEventsUrl>/api/sso/identity` | events side: CORS-restricted JWT for the current events user |
 | `GET <chatEventsUrl>/sso?return_to=<stream>` | events side: login page, or redirect back when already logged in |
 
@@ -79,7 +80,7 @@ Config keys:
 | `chatSsoSecret` | `site-config.php` | shared HMAC secret; must equal events `sso.chat_secret`; never printed or copied into `$const` |
 | `chatEventsUrl` | `const.php` (default `https://events.retroscene.org`), overridable in `site-config.php` | base URL of the events site for SSO |
 
-- `chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
+- `includes/pages/chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
 - `auth` verifies the events token (`iss` = events base URL, `aud` = `stream`, unexpired `exp`) with `chatSsoSecret`, requires a numeric `sub` and a string `realname`, then sets the HttpOnly `stream_chat` cookie (24 h, `SameSite=Lax`, `Secure` on HTTPS) signed with the same secret. `post` accepts 1–256 UTF-8 characters, strips control characters, collapses runs of blank lines to one, and appends `uid`, `name`, `text`, `posted`, `deleted` (game announcements additionally carry `system: true` and a validated `accent` of `gold` or `silver`).
 - `/assets/js/chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. System messages (game trophy announcements) get the `chat-message-system` class and a `chat-message-system-gold` or `chat-message-system-silver` class: gold `#ffd166` for a first place (new or updated), silver `#d7d9e0` for other places, and the silver variant filters the trophy to grey; they are not quotable. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
 - The store is `var/chat/` (above the docroot): `messages.jsonl`, `state.json` (`next_id`, `epoch`), `rate.json`, `chat.lock`. Writers take an exclusive `flock` and replace files through `tmp` + `rename`; readers do not lock. Retention is 24 h, the history is capped at 5000 messages, and posting is limited to 1 message per 2 s and 10 per 30 s per user id.
@@ -87,14 +88,14 @@ Config keys:
 
 ### Game
 
-The offline panel on `/` offers the ZEPPELIN RUN arcade game while the stream is down. The invitation is the second of the panel's two stacked cards: a real `<a href="/game/">` link with an animated inline-SVG blimp. A plain click opens the lazy iframe in place; Ctrl/Cmd/Shift-clicks follow the link in a new tab. The game is a lazy iframe at `/game/` (the canvas shell) that talks to the JSON API `/game/api.php`; state lives in `var/game/` above the docroot. Identity comes only from the signed `stream_chat` cookie — there is no second login, no name prompt, and no user-supplied display name. Guests can play, but their results show `LOG IN TO SAVE` on the crash screen and are not stored; with chat disabled the boards are read-only. The game page has no bottom status bar; the offline panel carries the login prompt.
+The offline panel on `/` offers the ZEPPELIN RUN arcade game while the stream is down. The invitation is the second of the panel's two stacked cards: a real `<a href="/game/">` link with an animated inline-SVG blimp. A plain click opens the lazy iframe in place; Ctrl/Cmd/Shift-clicks follow the link in a new tab. The game is a lazy iframe at `/game/` (the canvas shell) that talks to the JSON API `/api/game`; state lives in `var/game/` above the docroot. Identity comes only from the signed `stream_chat` cookie — there is no second login, no name prompt, and no user-supplied display name. Guests can play, but their results show `LOG IN TO SAVE` on the crash screen and are not stored; with chat disabled the boards are read-only. The game page has no bottom status bar; the offline panel carries the login prompt.
 
 | Method / URL | Purpose |
 |---|---|
 | `GET /game/` | game shell: canvas, TODAY/ALL TIME tabs, `window.gameConfig` |
-| `GET /game/api.php?action=boards` | public today/all-time boards (top 10 rows: `name`, `score`, `ts`) plus `user` (the signed-in name or null), `me` (own score/rank per board, or null) and `saving` |
-| `POST /game/api.php?action=start` | issue a signed run token for the chat session |
-| `POST /game/api.php?action=finish` | validate and record a finished run; announce it in chat |
+| `GET /api/game?action=boards` | public today/all-time boards (top 10 rows: `name`, `score`, `ts`) plus `user` (the signed-in name or null), `me` (own score/rank per board, or null) and `saving` |
+| `POST /api/game?action=start` | issue a signed run token for the chat session |
+| `POST /api/game?action=finish` | validate and record a finished run; announce it in chat |
 
 Config keys (from `site-config.php` through `const.php`):
 
@@ -103,7 +104,7 @@ Config keys (from `site-config.php` through `const.php`):
 | `gameTitle` | `ZEPPELIN RUN` | plain-text title (max 32 characters, empty falls back to the default) shown in the offline panel, game menu, iframe `<title>`, and as the chat announcement author |
 | `gameDayTimezone` | `Europe/Moscow` | PHP timezone identifier for the daily board reset (`gameDayKey()` falls back to the default zone when it is invalid) |
 
-- `game/api.php` answers JSON with `Cache-Control: no-store` and fails closed: `503` storage unavailable or saving disabled (chat off or no secret), `401` missing/tampered session, `403` foreign origin on writes, `400` invalid payload/token/score or replayed token, `405` wrong method, `429` rate limit. Writes require the same `Origin` plus `X-Requested-With: XMLHttpRequest` as chat posts.
+- `includes/pages/game_api.php` answers JSON with `Cache-Control: no-store` and fails closed: `503` storage unavailable or saving disabled (chat off or no secret), `401` missing/tampered session, `403` foreign origin on writes, `400` invalid payload/token/score or replayed token, `405` wrong method, `429` rate limit. Writes require the same `Origin` plus `X-Requested-With: XMLHttpRequest` as chat posts.
 - Run tokens are compact `base64url(json).base64url(HMAC-SHA256)` strings (claims `uid`, `start`, `nonce`) signed with `var/game/secret` — 32 random bytes as 64 hex characters, published atomically (`tmp` + `link`, 0600) on first use. A token is valid for 30 minutes (`GAME_RUN_TTL`), and its nonce is consumed once (`runs.json`), so replayed submissions are rejected.
 - Anti-cheat (`gameScoreAllowed()` in `includes/game_http.php`) is deliberately loose: scores must be multiples of 10 in `[0, 100000]`, the run must last at least 3 seconds, and the score may not exceed `20 × elapsed + 50`. Rate limits: 60 starts per hour per user id and 20 submissions per minute per hashed IP (`rate.json`).
 - Boards keep one row per uid — only a strictly better score replaces the existing row. Rows are `{uid, name, score, ts}` with the display name capped at 32 characters, sorted by score descending, then earliest timestamp; public JSON strips `uid` and keeps the top 10 (`GAME_TOP_N`). `alltime.jsonl` never resets; `daily/YYYY-MM-DD.jsonl` resets every calendar day in `gameDayTimezone`, and `gameStorePrune()` archives daily boards for 30 days (`GAME_DAILY_ARCHIVE_DAYS`).
@@ -114,22 +115,24 @@ Config keys (from `site-config.php` through `const.php`):
 
 | Path | Purpose |
 |---|---|
-| `public_html/` | nginx document root; all public web files |
-| `public_html/includes/` | Shared `header.php` partial and chat/game token, store, and rules modules |
+| `public_html/` | nginx document root; only `index.php` and static assets |
+| `public_html/index.php` | Front controller: normalizes the path, applies the route table, returns 404 |
+| `includes/` | PHP modules (`header.php`, chat/game token, store and rules) and page controllers in `includes/pages/`; all above the docroot |
 | `public_html/assets/vendor/` | Committed Bootstrap and video.js CSS/JS |
 | `public_html/assets/css/`, `public_html/assets/js/` | Site CSS (`cover.css`) and JS (`chat.js`, `live.js`) |
-| `public_html/recordings.php` | 301 redirect for old `/recordings?file=` links; the archive is the offcanvas panel on `/` |
-| `public_html/admin.php` | Admin UI; URL `/admin` is an nginx rewrite, no nav entry |
-| `public_html/chat.php` | Chat JSON API (`history`, `auth`, `post`) |
+| `includes/pages/recordings.php` | 301 redirect for old `/recordings?file=` links; the archive is the offcanvas panel on `/` |
+| `includes/pages/admin.php` | Admin UI; `/admin` is a router route, no nav entry |
+| `includes/pages/chat.php` | Chat JSON API (`history`, `auth`, `post`) |
 | `public_html/assets/js/chat.js` | Live-page chat client: history polling, silent SSO, composer |
 | `public_html/assets/js/live.js` | Single-page player switching: live HLS vs recording, offcanvas, `?file=`, nav/title state |
-| `public_html/includes/chat_token.php` | JWT verification and `stream_chat` cookie encode/decode |
-| `public_html/includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit |
-| `public_html/game/` | Offline game shell (`index.php`) and its local assets (`game.css`, `game.js`, `leaderboard.js`) |
-| `public_html/game/api.php` | Game JSON API: public boards, run tokens, score submission, chat announcements |
-| `public_html/includes/game_http.php` | Pure game rules: score check, day key, announcement text, public board rows |
-| `public_html/includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
-| `public_html/includes/game_store.php` | JSONL game store: today/alltime boards, run nonces, rate limits, audit log |
+| `includes/chat_token.php` | JWT verification and `stream_chat` cookie encode/decode |
+| `includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit |
+| `includes/pages/game.php` | Offline game shell (`/game/`) |
+| `public_html/assets/game/` | Game styles and clients (`game.css`, `game.js`, `leaderboard.js`) |
+| `includes/pages/game_api.php` | Game JSON API: public boards, run tokens, score submission, chat announcements |
+| `includes/game_http.php` | Pure game rules: score check, day key, announcement text, public board rows |
+| `includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
+| `includes/game_store.php` | JSONL game store: today/alltime boards, run nonces, rate limits, audit log |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
 | `var/` | Fallback viewer-counter state (`viewers.json`), chat state (`var/chat/`), and game boards (`var/game/`) above the docroot; gitignored |
 | `site-config.php` | Untracked admin password and branding overrides (copy of `site-config.example.php`) |
@@ -172,7 +175,7 @@ Local chat testing needs both sites. Run the events repo on its usual
 same value as events `sso.chat_secret`, and `chatEventsUrl` to
 `http://localhost` (no port). The URL must match the events issuer: events
 signs `iss` with its `absolute_path`, which is `http://localhost` locally, and
-`chat.php` compares it with `rtrim(chatEventsUrl, '/')`. Without the override
+`includes/pages/chat.php` compares it with `rtrim(chatEventsUrl, '/')`. Without the override
 `const.php` keeps the default `https://events.retroscene.org`, so the token
 issuer never matches and the production `/sso` rejects the
 `http://localhost:8080` return URL. In the events `config.local.php`, the
@@ -182,17 +185,17 @@ the local shape (the merge is shallow, so repeat all `sso` keys). Verify the
 guest feed without logging in:
 
 ```bash
-curl -s 'http://localhost:8080/chat.php?action=history&after_id=0'
+curl -s 'http://localhost:8080/api/chat?action=history&after_id=0'
 # {"enabled":true,"epoch":"...","messages":[],"deleted":[]}
 ```
 
 Then open the live page, use “Log in via events”, and post a message. Failure
 semantics: an empty events `sso.chat_secret` makes `/api/sso/identity` return
 `503 SSO is not configured`; a mismatched secret still returns `200` there,
-but stream `/chat.php?action=auth` rejects the JWT with `400`, and the panel
+but stream `/api/chat?action=auth` rejects the JWT with `400`, and the panel
 stays visible because `chatEnabled` only requires a non-empty stream secret.
 `401` from the identity API means the events user is not logged in or the account may not use chat (blocked, group, or unverified accounts get the same answer).
-Without a non-empty stream `chatSsoSecret` the panel is hidden and `/chat.php`
+Without a non-empty stream `chatSsoSecret` the panel is hidden and `/api/chat`
 returns `503`.
 
 Inspect the test stream:
@@ -217,22 +220,22 @@ Validate compose, nginx, and PHP syntax:
 ```bash
 docker compose config --quiet
 docker compose exec -T nginx nginx -t
-find public_html -name '*.php' -print0 | xargs -0 -n1 php -l
+find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php
 ```
 
 The host has PHP 8.5 installed; alternatively lint inside the container:
 
 ```bash
-docker compose exec php sh -c 'find /opt/www/public_html -name "*.php" -exec php -l {} \;'
+docker compose exec php sh -c 'find /opt/www/includes /opt/www/public_html -name "*.php" -exec php -l {} \; && php -l /opt/www/router.php'
 ```
 
 Run without Docker if needed:
 
 ```bash
-php -S 127.0.0.1:8080 -t public_html
+php -S 127.0.0.1:8080 -t public_html router.php
 ```
 
-This serves the single page directly; the `/recordings` rewrite and `/rec/` alias are nginx-specific. Paths use `__DIR__`, so `index.php` resolves the parent `rec/` correctly.
+`router.php` serves existing files directly and sends everything else to `public_html/index.php`, matching the nginx config. The `/rec/` alias and `/hls/` volume are nginx-only; everything else (pages, admin, API) works through the router.
 
 Smoke-test routes after changes:
 
@@ -240,7 +243,7 @@ Smoke-test routes after changes:
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings  # 301 -> /
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings/ # 301 -> /
-curl -s http://127.0.0.1/stats.php
+curl -s http://127.0.0.1/api/stats
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin          # 200 login form (after make admin-init)
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin/         # 200
 curl -s http://127.0.0.1/hls/main.m3u8
@@ -248,22 +251,23 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 ## Code Conventions & Common Patterns
 
+- **Front controller:** every dynamic request is dispatched by `public_html/index.php`; the route table maps normalized paths to `includes/pages/*.php`. A new route is a PHP-only change: do not add nginx rewrites or location blocks for it.
 - **Include contract:** set `$const`, `$pageTitle`, and `$activePage` (`live`) before including `includes/header.php`. Footer inclusion expects `$activePage`; it closes `<main>`, the container, `<body>`, and `<html>`. Put page-specific JS before the footer include.
-- **Direct-access guards:** both includes call `http_response_code(404)` and exit when their required variables are absent, so `/includes/*.php` is not a useful public endpoint.
+- **Direct-access guards:** all PHP lives above `public_html/`, so nginx cannot serve it. Page controllers additionally start with `if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }`, so a direct include cannot run.
 - **Shared code belongs in includes:** head assets, nav, active-link state, footer, player initialization, autoplay, and viewer polling are shared. Avoid reintroducing copies in the page files.
-- **Config is a returned array:** `const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/const.php');`. `header` is admin-controlled HTML and is echoed raw in `includes/header.php`; `titlePrefix` remains plain text and is escaped. Shared settings such as `hlsUrl` belong there. Branding overrides, the admin password, `chatEnabled`, and `chatSsoSecret` come from the untracked `site-config.php` at the repo root; `const.php` exposes only `titlePrefix`, `header`, `icon`, `iconLink`, `chatEventsUrl`, and the computed boolean `chatEnabled` from it. `icon`/`iconLink` render the 32 px icon before the header; when only `iconLink` is set, the icon comes from that origin's `/assets/main/favicon/favicon-32x32.png`. The old `eventsUrl` key is still read as a fallback for `iconLink`. The secret itself must never reach `$const` or any response.
+- **Config is a returned array:** `includes/const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/../const.php');`. `header` is admin-controlled HTML and is echoed raw in `includes/header.php`; `titlePrefix` remains plain text and is escaped. Shared settings such as `hlsUrl` belong there. Branding overrides, the admin password, `chatEnabled`, and `chatSsoSecret` come from the untracked `site-config.php` at the repo root; `includes/const.php` exposes only `titlePrefix`, `header`, `icon`, `iconLink`, `chatEventsUrl`, and the computed boolean `chatEnabled` from it. `icon`/`iconLink` render the 32 px icon before the header; when only `iconLink` is set, the icon comes from that origin's `/assets/main/favicon/favicon-32x32.png`. The old `eventsUrl` key is still read as a fallback for `iconLink`. The secret itself must never reach `$const` or any response.
 - **Deterministic filesystem paths:** use `__DIR__` for includes and media paths. Do not introduce CWD-relative paths.
-- **Recordings routing:** the archive is the offcanvas on `/`; keep `recordings.php` flat in `public_html` as the 301 redirect for old links and do not recreate a `recordings/` directory. The URL mapping lives in `docker/nginx/config/nginx.conf`.
-- **Media location:** `rec/` belongs above `public_html`. nginx maps `/rec/` with `root /opt/www`; PHP uses `__DIR__.'/../rec'`. Do not serve it by placing media back under the docroot.
-- **Admin:** `admin.php` is standalone (own head, no shared nav/footer) and must stay out of navigation. It uses a PHP session, a CSRF token on every POST, `hash_equals()` for the password, and `htmlspecialchars()` on output. Mutations are POST/redirect/GET; recording deletion validates the name and `realpath()` inside `rec/` and only touches `*.mp4`.
+- **Recordings routing:** the archive is the offcanvas on `/`; the router maps `/recordings[?file=]` to `includes/pages/recordings.php`, which 301-redirects to `/` or `/?file=<file>`. Do not recreate a `recordings/` directory. Route mapping lives only in `public_html/index.php`.
+- **Media location:** `rec/` belongs above `public_html`. nginx maps `/rec/` with `root /opt/www`; `includes/pages/live.php` uses `dirname(__DIR__, 2).'/rec'`. Do not serve it by placing media back under the docroot.
+- **Admin:** `includes/pages/admin.php` is standalone (own head, no shared nav/footer) and must stay out of navigation. It uses a PHP session, a CSRF token on every POST, `hash_equals()` for the password, and `htmlspecialchars()` on output. Mutations are POST/redirect/GET; recording deletion validates the name and `realpath()` inside `rec/` and only touches `*.mp4`.
 - **Recording rotation:** the recorder loops ffmpeg with `-re -t $RECORD_INTERVAL` (default 3600 seconds), so automatic fragments follow wall time; keep `-re`, otherwise ffmpeg drains the HLS buffer and rotates too quickly. Manual `make record-cut` runs the script inside the recorder container via `docker compose exec`. There is no web control endpoint; nginx returns 404 for `/record/*`.
 - **Recording names:** saved files are `test-YYYY-MM-DD-HH-MM-SS.mp4` in the host timezone. `formatName()` accepts an optional prefix and optional seconds, so keep both minute and second forms working.
 - **Local vendor assets:** all page CSS/JS comes from `public_html/assets/vendor/`. No CDN links or SRI attributes remain. When upgrading, download the full distribution, commit it under `assets/vendor/`, and update the paths in `includes/header.php`.
 - **CSS/JS cache busting:** app asset URLs carry `?v=filemtime` (`cover.css`, `chat.js`, `live.js`, game assets, admin CSS), and nginx serves `.css`/`.js` with `Cache-Control: no-cache`. A normal reload picks up edits; Ctrl+F5 is never required.
 - **Autoplay:** the live `<video-js>` has `autoplay muted playsinline`; the footer tries `player.muted(false)` then `player.play()` in `player.ready()`, and falls back to muted playback plus unmute on the first pointer/key if the browser blocks unmuted autoplay. video.js's own `.vjs-error-display` modal is hidden; the offline panel is the single error state.
-- **Offline invitation:** `index.php` renders `#offline-panel` as two stacked cards: `Stream is offline` with the optional `Watch latest recording` link, and a game card whose whole body is `<a id="offline-play" href="/game/">` (inline SVG blimp with a bobbing hull and a spinning four-blade propeller; both animations stop under `prefers-reduced-motion: reduce`) plus the `#offline-user` login/read-only line. `/assets/js/live.js` intercepts only a plain activation (button 0, no Ctrl/Cmd/Shift/Alt) to open the lazy iframe; modified clicks follow the real href, and the card is the focus target restored by `closeGame()`. Compact rules at `max-width: 575.98px` shrink the cards so both fit the 16:9 frame at 320 px wide.
+- **Offline invitation:** `includes/pages/live.php` renders `#offline-panel` as two stacked cards: `Stream is offline` with the optional `Watch latest recording` link, and a game card whose whole body is `<a id="offline-play" href="/game/">` (inline SVG blimp with a bobbing hull and a spinning four-blade propeller; both animations stop under `prefers-reduced-motion: reduce`) plus the `#offline-user` login/read-only line. `/assets/js/live.js` intercepts only a plain activation (button 0, no Ctrl/Cmd/Shift/Alt) to open the lazy iframe; modified clicks follow the real href, and the card is the focus target restored by `closeGame()`. Compact rules at `max-width: 575.98px` shrink the cards so both fit the 16:9 frame at 320 px wide.
 - **Chat colours:** the message body colour is a stable FNV-1a hash of the author name into 8 bright palette colours (`/assets/js/chat.js`); keep it deterministic across visits, and keep links inside a message at `color: inherit`. Tombstones ignore the colour and use the muted smaller style.
-- **Viewer count and recording label:** the nav Live link shows `Live (N)` when the stream is available with a positive count, and plain `Live` when the count is zero or the stream is offline; `index.php` updates it from `/stats.php?live=1` only in live mode and refuses the fetch when `live.js` reports the stream absent. The number lives in `#nav-live-count` next to the label; CSS adds the parentheses on desktop, while on mobile it renders as a small number after the icon. While a recording plays, `/assets/js/live.js` leaves the link as plain `Live` and shows `Playing: <date>` on a green plate in the video's top-right corner. There is no separate status badge or `#stream-status` element.
+- **Viewer count and recording label:** the nav Live link shows `Live (N)` when the stream is available with a positive count, and plain `Live` when the count is zero or the stream is offline; `includes/pages/live.php` updates it from `/api/stats?live=1` only in live mode and refuses the fetch when `live.js` reports the stream absent. The number lives in `#nav-live-count` next to the label; CSS adds the parentheses on desktop, while on mobile it renders as a small number after the icon. While a recording plays, `/assets/js/live.js` leaves the link as plain `Live` and shows `Playing: <date>` on a green plate in the video's top-right corner. There is no separate status badge or `#stream-status` element.
 - **Mobile layout (≤991.98px):** the header becomes one compact row (`padding: .5rem`, brand `1.25rem`, ellipsis via `.masthead-title`) with icon-only Live/Recordings on the right and a 2px active bar; `[hls]` is hidden. With chat enabled (`html.has-chat`) the page is locked to the viewport (`overflow: hidden`, `.cover-container` at `100dvh`), the video keeps 16:9, and the chat fills the remaining height (absolute `.chat-panel`, no outer border, zero gap, full bleed); only `.chat-messages` scrolls and the composer stays at the bottom. A chat-less page keeps normal document flow. In landscape (width > height) the video and chat sit side by side again, with the chat at 38% / max 360px.
 - **Chat quoting:** clicking a message name inserts `Name, ` into the composer; clicking a non-tombstone body inserts leading `> ` quote lines. Quotes render as a grey block with the matched author and scroll/highlight the source message on click; deleted messages are not quotable.
 - **Chat security:** message text is untrusted. Render it with `textContent`/`adminEsc`, never `innerHTML`. Only `POST` may mutate chat state, and every POST requires a same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`. The HMAC secret comes only from `site-config.php`; the events token is verified with `hash_equals`, and tampered or expired tokens are rejected.
@@ -272,12 +276,12 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Game visuals:** the canvas has a black sky; the distant skyline uses the old `#0b1020` silhouette, obstacle buildings keep the bright Spectrum blue, the ground is grey paving tiles with random missing stones, and the 15 ZX Spectrum colours remain for the blimp body, windows, HUD and accents (the propeller disc is the only dark-grey element). The blimp propeller is a side-view spinning disc: a 7 px-wide dark grey (`#4a4a4a`) ellipse (11 px tall) with four white blades at 90° that step 30° per sprite frame at `PROP_FPS` 28 (840°/s, the same angular speed as the earlier two-blade 60°/14 fps setup; 60° steps alias into a backwards wobble with four blades). The blades reach 1 px past the rim; the block sits 2 px left of the nose and carries a 2 px black outline so the blades never merge with the white hull. It winds down for 0.6 s after a crash and freezes on pause. The menu has no subtitle: `PRESS SPACE TO FLY` blinks midway between the title and the TODAY panel (`MENU_BOARD_TOP` 98), and the bobbing blimp is centered on that text. The leaderboard panels have a dark-grey border; the active TODAY/ALL TIME tab is black on bright yellow, the signed-in player's top-10 row is yellow, and the TODAY date uses ZX magenta `#D700D7`. Board rows show up to 32 transliterated name characters; the compact menu/crash top-5 uses 12–14. Alpha is used only in `dim()` overlays for menu, paused, dead, and leaderboard screens; no gradients or background decoration. The logical canvas stays 320×180 with integer upscaling.
 - **Game controls:** `L` and `M` are matched by `e.code` (`KeyL`/`KeyM`), so they work in both Russian and English keyboard layouts. A `pointerdown` on the canvas calls `window.focus()` after `preventDefault()`, so a click on the game takes keyboard focus back from the parent page (the chat composer otherwise keeps it, and `L`/`M`/`Esc` stay dead until the game is reopened). After `CRASHED`, `Space`/click are ignored for 2 s (`RESTART_DELAY`) and the `SPACE / CLICK - AGAIN` prompt appears only when the pause ends; `L`/`M`/`Esc` stay active. Canvas names and `gameTitle` are transliterated to Latin because the 5x7 font is ASCII-only; HTML, admin and chat keep the original Cyrillic. The menu footer reads `M SOUND ON`/`M SOUND OFF` with `ON`/`OFF` in bright yellow; pressing `M` toggles sound without a toast. The gameplay hints say `SPACE / CLICK TO FLAP` and `SPACE / CLICK - AGAIN`.
 - **No name prompt:** the game never asks for or stores a user-supplied name. Identity is the `stream_chat` cookie only; the display name comes from the chat session and the title from `gameTitle` (plain text, max 32 characters).
-- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat and game modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `chat.php`, `includes/game_http.php`, `includes/game_token.php`, `includes/game_store.php`, `game/api.php`), which are an accepted exception.
-- **Recordings list:** `index.php` scans `rec/`, sorts newest first, filters files newer than 5 seconds (in-progress recording), and renders them into the offcanvas; `/assets/js/live.js` reuses `data-file`/`data-title` to swap the player source and URL; each list item's `href` is the real `/rec/<file>` URL (with `download`), so it can be copied or opened in a new tab while a normal click still switches the player.
+- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat and game modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `includes/pages/chat.php`, `includes/game_http.php`, `includes/game_token.php`, `includes/game_store.php`, `includes/pages/game_api.php`), which are an accepted exception.
+- **Recordings list:** `includes/pages/live.php` scans `rec/`, sorts newest first, filters files newer than 5 seconds (in-progress recording), and renders them into the offcanvas; `/assets/js/live.js` reuses `data-file`/`data-title` to swap the player source and URL; each list item's `href` is the real `/rec/<file>` URL (with `download`), so it can be copied or opened in a new tab while a normal click still switches the player.
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
-- **No error-handling framework:** `stats.php` falls back to the page-ping counter when the `hls-view-counter` backend fails, and returns a zero count if its fallback state file cannot be opened; it does not propagate warnings.
-- **Paths and routing:** public URLs are root-absolute (`/assets/css/cover.css`, `/assets/js/chat.js`, `/assets/js/live.js`, `/rec/<file>`, `/hls/main.m3u8`), so nginx must serve `public_html/` at the domain root. Old `/cover.css`, `/chat.js` and `/live.js` URLs 301 to their `assets/` paths; `/stat.xsl` returns 404. `/rec/` is intentionally excluded from the PHP fallback; `/hls/` comes from the shared volume.
+- **No error-handling framework:** `includes/pages/stats.php` falls back to the page-ping counter when the `hls-view-counter` backend fails, and returns a zero count if its fallback state file cannot be opened; it does not propagate warnings.
+- **Paths and routing:** public URLs are root-absolute (`/assets/css/cover.css`, `/assets/js/chat.js`, `/assets/js/live.js`, `/rec/<file>`, `/hls/main.m3u8`), so nginx must serve `public_html/` at the domain root. The only dynamic nginx rules are `location = /index.php`, `location / { try_files $uri /index.php$is_args$args; }` and a `location ~ \.php$ { return 404; }` guard that prevents serving PHP source if a stray file lands in the docroot; `/rec/` and `/hls/` are separate static locations. New routes never require an nginx change.
 - **No BOM:** pages and includes are UTF-8 without a BOM; do not reintroduce one before `<?php`.
 - **Formatting:** indentation is mixed; tracked files are executable (`100755`). Match surrounding style and keep diffs small.
 
@@ -285,31 +289,33 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 | File | Role |
 |---|---|
-| `public_html/index.php` | Single page: player, chat panel, recordings offcanvas, offline game invitation, `?file=` validation |
-| `public_html/recordings.php` | 301 redirect from old `/recordings[?file=]` links to `/` |
-| `public_html/includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
-| `public_html/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
-| `public_html/chat.php` | Chat JSON API: public history, SSO token exchange, posting |
+| `public_html/index.php` | Front controller: route table, trailing-slash normalization, plain-text 404 |
+| `includes/pages/live.php` | Live page: player, chat panel, recordings offcanvas, offline game invitation, `?file=` validation |
+| `includes/pages/recordings.php` | 301 redirect from old `/recordings[?file=]` links to `/` |
+| `includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
+| `includes/pages/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
+| `includes/pages/chat.php` | Chat JSON API: public history, SSO token exchange, posting |
 | `public_html/assets/js/chat.js` | Live-page chat client: silent SSO, incremental feed, composer |
-| `public_html/includes/chat_token.php` | JWT verification and signed `stream_chat` cookie helpers |
-| `public_html/includes/chat_store.php` | JSONL store, retention, cap, tombstones, clear, rate limit |
-| `public_html/game/index.php` | Game shell: canvas, config injection, guest/signed-in status line |
-| `public_html/game/api.php` | Game JSON API: boards, run start, score submission, announcements |
-| `public_html/game/assets/game.js` | ZEPPELIN RUN game: ZX palette rendering, gameplay, leaderboard tabs |
-| `public_html/game/assets/leaderboard.js` | Leaderboard client: boards polling, TODAY/ALL TIME tabs, result toast |
-| `public_html/includes/game_http.php` | Pure rules: score check, day key, announcement text, public rows |
-| `public_html/includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
-| `public_html/includes/game_store.php` | JSONL boards, run nonces, rate limits, 30-day prune, audit log |
+| `includes/chat_token.php` | JWT verification and signed `stream_chat` cookie helpers |
+| `includes/chat_store.php` | JSONL store, retention, cap, tombstones, clear, rate limit |
+| `includes/pages/game.php` | Game shell: canvas, config injection, guest/signed-in status line |
+| `includes/pages/game_api.php` | Game JSON API: boards, run start, score submission, announcements |
+| `public_html/assets/game/game.js` | ZEPPELIN RUN game: ZX palette rendering, gameplay, leaderboard tabs |
+| `public_html/assets/game/leaderboard.js` | Leaderboard client: boards polling, TODAY/ALL TIME tabs, result toast |
+| `includes/game_http.php` | Pure rules: score check, day key, announcement text, public rows |
+| `includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
+| `includes/game_store.php` | JSONL boards, run nonces, rate limits, 30-day prune, audit log |
 | `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
 | `tests/chat_store_test.php` | TAP-style tests for the JSONL store and rate limit |
 | `tests/game_http_test.php` | TAP-style tests for the score rule and announcement wording |
 | `tests/game_store_test.php` | TAP-style tests for the board store and prune |
 | `tests/game_token_test.php` | TAP-style tests for run tokens and nonce consumption |
+| `tests/router_test.sh` | Route table: 200/301/404, old URLs gone, static assets bypass the router |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
-| `public_html/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`, `gameTitle`, `gameDayTimezone`; merges overrides and computes `chatEnabled` from `site-config.php` |
-| `public_html/admin.php` | Admin UI: login, branding, recording deletion, chat and game moderation |
-| `public_html/includes/format.php` | Shared `formatName()` recording-name formatter |
+| `includes/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`, `gameTitle`, `gameDayTimezone`; merges overrides and computes `chatEnabled` from `site-config.php` |
+| `includes/pages/admin.php` | Admin UI: login, branding, recording deletion, chat and game moderation |
+| `includes/format.php` | Shared `formatName()` recording-name formatter |
 | `site-config.example.php` | Template for the untracked root config (password, branding, `icon`/`iconLink`, game title/timezone, chat toggle and secret) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
 | `public_html/assets/css/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
@@ -320,7 +326,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `docker/recorder/Dockerfile` | Alpine image with ffmpeg and the local cut script |
 | `docker/recorder/entrypoint.sh` | Hourly HLS recording loop and finalization |
 | `docker/recorder/record-cut.sh` | Local-only CLI used by `make record-cut` |
-| `docker/nginx/config/nginx.conf` | Docroot, rewrites, PHP-FPM upstream, `/rec/`, `/hls/` |
+| `docker/nginx/config/nginx.conf` | Docroot, front-controller fallback, `/rec/`, `/hls/` |
 | `docker/php/Dockerfile` | PHP 8.5-FPM image and `allow_url_fopen` setting |
 | `docker-compose.yml` | nginx (`${STREAM_PORT:-80}:80`), PHP, stream, and recorder services; bind mounts; `hls-data` volume |
 | `Makefile` | `up`, `down`, `logs`, `sh`, `record-cut`, `stream-stop`, `stream-start`, `admin-init`, `help` targets |
@@ -330,7 +336,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 - **Docker:** required local runtime; Compose uses `nginx:alpine`, `php:8.5-fpm`, and a locally built `alpine:3.22` + ffmpeg image. The project root mounts at `/opt/www`; `hls-data` mounts at `/hls` (stream) and `/opt/hls` (nginx).
 - **PHP:** 8.5 locally and in the container. No declared version constraint in code; syntax remains old-style and compatible with ancient PHP, but PHP 8 behavior is what is exercised.
-- **PHP settings:** `allow_url_fopen=On` is set in the image; `stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, mbstring, or `xsl` extension is needed: chat length checks use `mb_strlen` when present and fall back to `preg_match_all('//u')`; the admin page uses core PHP sessions (default save path, `/tmp` in the Docker image).
+- **PHP settings:** `allow_url_fopen=On` is set in the image; `includes/pages/stats.php` uses it to fetch `http://127.0.0.1:9966/views`. No database, mbstring, or `xsl` extension is needed: chat length checks use `mb_strlen` when present and fall back to `preg_match_all('//u')`; the admin page uses core PHP sessions (default save path, `/tmp` in the Docker image).
 - **Frontend:** fully local assets; no CDN. Page scripts are vanilla JS (no jQuery). Bootstrap 5.3.9 CSS is loaded on every page, along with its bundle JS (no page currently uses a JS component). video.js is pinned to 8.24.2 because it ships the classic UMD `dist/video.min.js` build the pages use.
 - **Autoplay policy:** the player attempts unmuted autoplay first; if the browser blocks it, it falls back to muted playback and unmutes on the first pointer/key gesture.
 - **Streaming:** ffmpeg runs continuously with `restart: unless-stopped`. HLS output is 960×540 at ~29.97 fps, 2-second segments, 6-segment window.
@@ -343,10 +349,10 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 ## Testing & QA
 
-- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Six plain-PHP TAP-style test files live in `tests/` (three chat, three game); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game API, a headless-Chromium game smoke, and the offline panel. Other checks are `php -l`, `node --check`, route checks, and stream probes.
+- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Six plain-PHP TAP-style test files live in `tests/` (three chat, three game); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game API, routing, a headless-Chromium game smoke, and the offline panel. Other checks are `php -l`, `node --check`, route checks, and stream probes.
 - **Syntax check after edits:**
   ```bash
-  find public_html -name '*.php' -print0 | xargs -0 -n1 php -l
+  find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php
   ```
 - **Chat tests:**
   ```bash
@@ -365,14 +371,15 @@ curl -s http://127.0.0.1/hls/main.m3u8
   bash tests/game_smoke.sh                # /game/ render + headless Chromium canvas/screenshot
   bash tests/game_input_test.sh           # canvas focus restore + 2 s crash pause
   bash tests/offline_panel_test.sh        # two-card panel, lazy iframe hooks and nav icons
+  bash tests/router_test.sh               # route table, redirects, 404, static passthrough
   ```
-  The last three need `chromium` (and `game_smoke.sh` also PIL for the screenshot check). The score rule is deliberately loose: `gameScoreAllowed()` accepts multiples of 10 for runs of at least 3 seconds up to `20 × elapsed + 50`; the API allows 60 starts per hour per user id and 20 submissions per minute per IP.
+  `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` need `chromium` (and `game_smoke.sh` also PIL for the screenshot check). The score rule is deliberately loose: `gameScoreAllowed()` accepts multiples of 10 for runs of at least 3 seconds up to `20 × elapsed + 50`; the API allows 60 starts per hour per user id and 20 submissions per minute per IP.
 - **JavaScript syntax:**
   ```bash
   node --check public_html/assets/js/chat.js
   node --check public_html/assets/js/live.js
-  node --check public_html/game/assets/game.js
-  node --check public_html/game/assets/leaderboard.js
+  node --check public_html/assets/game/game.js
+  node --check public_html/assets/game/leaderboard.js
   ```
 - **Docker smoke test after edits:**
   ```bash
@@ -380,17 +387,17 @@ curl -s http://127.0.0.1/hls/main.m3u8
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/            # 200
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings  # 301
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/recordings/ # 301
-  curl -s http://127.0.0.1/stats.php                                    # {"streams":{"main":N}}
+  curl -s http://127.0.0.1/api/stats                                    # {"streams":{"main":N}}
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin          # 200 login form (after make admin-init)
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/admin/         # 200
 curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
-  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/includes/header.php  # 404
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/includes/header.php  # 404 (PHP lives above the docroot)
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/game/             # 200
-  curl -s http://127.0.0.1/game/api.php?action=boards                       # {"ok":true,...}
-  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/game/api.php     # 400 JSON, not 404
+  curl -s http://127.0.0.1/api/game?action=boards                       # {"ok":true,...}
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/api/game     # 400 JSON, not 404
   curl -s http://127.0.0.1/hls/main.m3u8                                # #EXTM3U playlist
-  curl -s 'http://127.0.0.1/chat.php?action=history&after_id=0'         # enabled JSON, or 503 when chat is off
-  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/chat.php?action=post  # 403 without Origin/XHR while chat is enabled; 503 first when disabled
+  curl -s 'http://127.0.0.1/api/chat?action=history&after_id=0'         # enabled JSON, or 503 when chat is off
+  curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/api/chat?action=post  # 403 without Origin/XHR while chat is enabled; 503 first when disabled
   ```
 - **Local assets:**
   ```bash
@@ -420,10 +427,10 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
 - **Manual QA checklist:**
   1. `/` returns 200; title/header come from `const.php`; player and HLS nav link use `/hls/main.m3u8`; the player attempts unmuted autoplay and falls back to muted if blocked; the nav reads `Live (N)` with a positive live viewer count and plain `Live` at zero or while the stream is offline. There is no separate status badge. With `/hls/main.m3u8` returning 404 the player pauses, the two-card offline panel appears (`Stream is offline` with `Watch latest recording`, and the `Play <gameTitle>` blimp link), `Watch latest recording` switches to the newest rec file, and clicking the game card animates the blimp and opens the game; when the playlist returns the overlay disappears and live playback resumes.
   2. The live player continues past the 141-second source duration, proving the ffmpeg loop.
-  3. `/` is the only page; the header nav switches between Live and Recordings, the Recordings link opens the right offcanvas listing files from `rec/` (newest first), clicking a recording swaps the source and updates `document.title`/URL (`/?file=…`) without reload, and Live returns to HLS at `/`. `/recordings` and `/recordings?file=…` return 301 to `/?file=…`; an empty `rec/` shows “No recordings found” in the offcanvas.
+  3. `/` is the only navigation page (`/game/` is the iframe shell, `/admin` the direct admin); the header nav switches between Live and Recordings, the Recordings link opens the right offcanvas listing files from `rec/` (newest first), clicking a recording swaps the source and updates `document.title`/URL (`/?file=…`) without reload, and Live returns to HLS at `/`. `/recordings` and `/recordings?file=…` return 301 to `/?file=…`; an empty `rec/` shows “No recordings found” in the offcanvas.
   4. For listing/media QA, use prefixed samples such as `rec/test-2025-01-04-15-30.mp4` or `rec/test-2025-01-04-15-30-45.mp4` and remove them afterward. `formatName()` accepts an optional prefix and optional seconds; names without a prefix still parse when they contain the full date/time.
   5. Deleting `rec/` is a known failure on PHP 8 (`HTTP 500`, `array_diff()` TypeError), not a valid empty state.
   6. With `make admin-init`, `/admin` returns 200 with a login form; a wrong password is rejected with ~1 s delay; the right one shows Branding + Recordings + Chat + Game; saving changes `/` (`titlePrefix` escaped, `header` accepts HTML up to 1000 characters, `icon` accepts an http(s) URL or root-relative path, `iconLink` must be http(s) or empty; the icon is rendered before the header); deleting a recording removes it from `rec/` and the offcanvas; `Delete all` leaves only `.gitkeep`; a POST without a valid CSRF token returns 403.
-  7. Chat with a matching secret: the panel appears on `/`; a guest sees history and the “Log in via events” link; after logging in on events the composer appears without a manual reload; a posted message shows for other browsers within ~3 s; Enter sends and Shift+Enter inserts a newline; a second message within 2 s is rejected; deleting it in `/admin` shows `Message deleted by moderator` in the feed; “Clear chat” empties every client after the next poll; with chat disabled the panel disappears and `/chat.php` returns 503; the composer stops at 256 characters; the nav shows plain `Live` and `Playing: <date>` appears on a green plate over the video while a recording plays; returning to Live restores `Live (N)`, and recording viewers are not counted as live viewers.
+  7. Chat with a matching secret: the panel appears on `/`; a guest sees history and the “Log in via events” link; after logging in on events the composer appears without a manual reload; a posted message shows for other browsers within ~3 s; Enter sends and Shift+Enter inserts a newline; a second message within 2 s is rejected; deleting it in `/admin` shows `Message deleted by moderator` in the feed; “Clear chat” empties every client after the next poll; with chat disabled the panel disappears and `/api/chat` returns 503; the composer stops at 256 characters; the nav shows plain `Live` and `Playing: <date>` appears on a green plate over the video while a recording plays; returning to Live restores `Live (N)`, and recording viewers are not counted as live viewers.
   8. With the stream stopped, `/` shows two stacked cards: `Stream is offline` with the latest-recording link, and the `Play <gameTitle>` blimp link with the guest login/read-only line; a plain click or Enter loads the game iframe (autofocused, sound on, `M` toggles it, `Esc`/`P` pause, `L` opens the leaderboard tabs, `Tab`/arrows switch TODAY/ALL TIME), while Ctrl/Cmd-click on the card opens `/game/` in a new tab. A guest result shows `LOG IN TO SAVE` and stores nothing; after an events login a saved run appears on both boards, the crash screen shows its ranks, and any improved run posts one `🏆` system chat message — gold for #1, silver for other places. Closing and reopening keeps the paused run; when the stream returns the “Stream is live” banner appears at the top-left of the frame (also over a recording) and Watch live closes the game and plays HLS. In `/admin` the Game tab deletes a row, clears a board, and lists audit lines, and the Branding `gameTitle` changes the panel, game menu and announcement author.
 - **Coverage expectations:** no coverage measurement. The files under `tests/` are the only automated tests.

@@ -1,5 +1,5 @@
 <?php
-require_once dirname(__DIR__) . '/public_html/includes/game_store.php';
+require_once dirname(__DIR__) . '/includes/game_store.php';
 
 $failures = 0;
 $assertions = 0;

@@ -1,5 +1,5 @@
 <?php
-require_once dirname(__DIR__) . '/public_html/includes/game_http.php';
+require_once dirname(__DIR__) . '/includes/game_http.php';
 
 $failures = 0;
 $assertions = 0;

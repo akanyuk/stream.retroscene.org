@@ -2,13 +2,13 @@
 
 /* ============================================================
    ZEPPELIN RUN — leaderboard client
-   Talks to /game/api.php. Never throws: failures turn into
+   Talks to /api/game. Never throws: failures turn into
    offline state so the game keeps running.
    ============================================================ */
 
 (function () {
   const config = window.gameConfig || {};
-  const api = typeof config.api === 'string' && config.api !== '' ? config.api : '/game/api.php';
+  const api = typeof config.api === 'string' && config.api !== '' ? config.api : '/api/game';
 
   const state = {
     loaded: false,

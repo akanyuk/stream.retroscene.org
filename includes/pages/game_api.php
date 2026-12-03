@@ -1,4 +1,6 @@
 <?php
+if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
+
 /**
  * JSON API for the offline ZEPPELIN RUN leaderboard.
  *
@@ -18,12 +20,12 @@ if (!is_array($siteConfig)) {
     $siteConfig = array();
 }
 
-require_once __DIR__ . '/../includes/chat_token.php';
-require_once __DIR__ . '/../includes/chat_http.php';
-require_once __DIR__ . '/../includes/chat_store.php';
-require_once __DIR__ . '/../includes/game_http.php';
-require_once __DIR__ . '/../includes/game_token.php';
-require_once __DIR__ . '/../includes/game_store.php';
+require_once __DIR__ . '/../chat_token.php';
+require_once __DIR__ . '/../chat_http.php';
+require_once __DIR__ . '/../chat_store.php';
+require_once __DIR__ . '/../game_http.php';
+require_once __DIR__ . '/../game_token.php';
+require_once __DIR__ . '/../game_store.php';
 
 const GAME_API_BODY_LIMIT = 65536;
 

@@ -7,7 +7,7 @@ TMP="$(mktemp -d)"
 SRV=""
 cleanup() { [ -n "$SRV" ] && kill "$SRV" 2>/dev/null || true; rm -rf "$TMP"; }
 trap cleanup EXIT
-GAME_DATA_DIR="$TMP/game" GAME_SKIP_ANNOUNCE=1 php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" >"$TMP/server.log" 2>&1 &
+GAME_DATA_DIR="$TMP/game" GAME_SKIP_ANNOUNCE=1 php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" "$ROOT/router.php" >"$TMP/server.log" 2>&1 &
 SRV=$!
 for _ in $(seq 1 100); do curl -fsS "$BASE/game/" >/dev/null 2>&1 && break; sleep 0.05; done
 curl -fsS "$BASE/game/" | grep -q 'id="game-stage"'
@@ -28,7 +28,7 @@ if printf '%s' "$PAGE" | grep -q 'Log in via events to save scores'; then
   exit 1
 fi
 echo "ok - no login prompt inside the game"
-node --check "$ROOT/public_html/game/assets/game.js"
+node --check "$ROOT/public_html/assets/game/game.js"
 echo "ok - game.js parses"
 timeout -k 5 45 chromium --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage --no-first-run --no-default-browser-check --user-data-dir="$TMP/profile" --window-size=1280,720 --virtual-time-budget=3000 --dump-dom "$BASE/game/" >"$TMP/dom.html" 2>"$TMP/chrome.log"
 grep -q 'data-ready="1"' "$TMP/dom.html"
@@ -51,11 +51,11 @@ if (255, 255, 0) not in unique:
     sys.exit('screenshot has no ZX bright yellow; the canvas did not render')
 print('ok - screenshot has {} unique colours'.format(len(colours)))
 PY
-curl -fsS "$BASE/game/api.php?action=boards" | grep -q '"ok":true'
+curl -fsS "$BASE/api/game?action=boards" | grep -q '"ok":true'
 echo "ok - boards endpoint answers"
 curl -fsS "$BASE/game/" | grep -q 'leaderboard.js'
 echo "ok - leaderboard client is loaded"
-node --check "$ROOT/public_html/game/assets/leaderboard.js"
+node --check "$ROOT/public_html/assets/game/leaderboard.js"
 echo "ok - leaderboard.js parses"
 echo "ok - smoke complete"
 

@@ -28,7 +28,7 @@ const CHAT_RATE_MAX = 10;
  * Absolute path of the chat store directory (above the document root).
  */
 function chatStoreDir(): string {
-    return dirname(dirname(__DIR__)) . '/var/chat';
+    return dirname(__DIR__) . '/var/chat';
 }
 
 /**

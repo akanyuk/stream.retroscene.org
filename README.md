@@ -16,18 +16,21 @@ All frontend dependencies are committed under `public_html/assets/vendor/` (Boot
 
 ```text
 public_html/                 nginx document root
-  index.php                  single page: player, chat, recordings offcanvas
-  recordings.php             301 redirect for old /recordings links
-  admin.php                  admin UI (URL: /admin, no navigation link)
-  includes/header.php        shared head, nav, and <main> opening
-  assets/vendor/             local Bootstrap, video.js
-  const.php                  branding defaults and HLS URL
-  stats.php                  viewer counter (hls-view-counter or fallback)
-  game/                      offline ZEPPELIN RUN game: shell, assets, leaderboard API
-  assets/css/cover.css       site styles
-  assets/js/chat.js          chat client
-  assets/js/live.js          player/recording switching, offline panel
+  index.php                  front controller: route table and plain 404
+  assets/                    css, js, vendor assets and game clients
   favicon.ico
+includes/                    PHP code above the docroot
+  const.php                  branding defaults and HLS URL
+  header.php                 shared head, nav, and <main> opening
+  pages/live.php             live page: player, chat, recordings offcanvas
+  pages/admin.php            admin UI (URL: /admin, no navigation link)
+  pages/chat.php             chat JSON API (/api/chat)
+  pages/stats.php            viewer counter (/api/stats)
+  pages/game.php             offline ZEPPELIN RUN shell (/game/)
+  pages/game_api.php         game leaderboard API (/api/game)
+  pages/recordings.php       301 redirect for old /recordings links
+  chat_*.php, game_*.php     token, store and rules modules
+router.php                   dev router for php -S (outside the docroot)
 site-config.php              admin password + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
@@ -102,28 +105,29 @@ make record-cut
 
 ## Offline game
 
-While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/game/api.php`. Scores live in `var/game/` and are saved only for users logged in via events: a guest on a chat-enabled site sees `LOG IN TO SAVE`, while with chat/saving disabled the game shows `SCORES ARE READ-ONLY`. The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
+While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/api/game`. Scores live in `var/game/` and are saved only for users logged in via events: a guest on a chat-enabled site sees `LOG IN TO SAVE`, while with chat/saving disabled the game shows `SCORES ARE READ-ONLY`. The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
 
 ## Routes
 
 | URL | Served by |
 |---|---|
-| `/` | `public_html/index.php` |
-| `/recordings` | 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
-| `/admin` | nginx rewrite to `public_html/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (direct link only) |
-| `/stats.php` | Viewer counter; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
-| `/game/` | Offline ZEPPELIN RUN game shell (offered by the offline panel) |
-| `/game/api.php` | Game leaderboard JSON API (`boards`, `start`, `finish`) |
+| `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
+| `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
+| `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, posting |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (direct link only) |
+| `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
+| `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
+| `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/offline_panel_test.sh`. The last two drive headless Chromium: both need `chromium` installed, and `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Also lint after edits: `find public_html -name '*.php' -print0 | xargs -0 -n1 php -l` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/game/assets/game.js`, `public_html/game/assets/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
 
 ## Notes
 
-- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
+- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `public_html/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).
