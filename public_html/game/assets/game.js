@@ -26,6 +26,9 @@ const BLIMP_W = 48;
 const BLIMP_H = 32;
 const BLIMP_PX = 22;
 const BLIMP_PY = 16;
+const PROP_FPS = 14;        // propeller frames per second
+const PROP_FRAMES = 6;
+const PROP_SPIN_DOWN = 0.6; // s — the propeller winds down after a crash
 const HIT_W = 14;           // hitbox noticeably smaller than the sprite
 const HIT_H = 8;
 const RESTART_DELAY = 2;    // s — Space / click ignored right after the crash
@@ -299,29 +302,26 @@ function makeBlimp(frame) {
   g.fillStyle = COLORS.black;
   g.fillRect(cx - 6, cy + 12, 12, 1);
 
-  // Propeller (3 frames).
-  const px = cx + rx + 2;
+  // Propeller: a side-view disc. The blade projects as a vertical bar that
+  // shortens as it turns toward the viewer; two blades keep it symmetric.
+  const px = Math.round(cx + rx + 2);
+  const len = [6, 5, 3, 1, 3, 5][frame];
   g.fillStyle = COLORS.brightCyan;
-  if (frame === 0) {
-    g.fillRect(px, cy - 6, 2, 13);
-    g.fillStyle = COLORS.brightWhite;
-    g.fillRect(px, cy - 6, 1, 4);
-  } else if (frame === 1) {
-    for (let i = -5; i <= 5; i++) {
-      g.fillRect(px + Math.round(i * 0.7) + 1, cy + i, 1, 1);
-    }
-  } else {
-    g.fillRect(px - 5, cy, 11, 2);
-    g.fillStyle = COLORS.brightWhite;
-    g.fillRect(px + 3, cy, 3, 1);
-  }
+  for (let y = -len; y <= len; y++) g.fillRect(px, cy + y, 2, 1);
   g.fillStyle = COLORS.brightWhite;
-  g.fillRect(px, cy, 1, 1);
+  g.fillRect(px, cy - len, 2, 1);
+  g.fillRect(px, cy + len, 2, 1);
+  g.fillRect(px, cy, 2, 1);
+  // Dithered blur of the swept disc edge; the dash offset shifts per frame.
+  g.fillStyle = COLORS.cyan;
+  for (let y = -6; y <= 6; y++) {
+    if ((y + frame) % 2 === 0) g.fillRect(px + 2, cy + y, 1, 1);
+  }
 
   return cv;
 }
 
-const blimpFrames = [makeBlimp(0), makeBlimp(1), makeBlimp(2)];
+const blimpFrames = Array.from({ length: PROP_FRAMES }, (_, frame) => makeBlimp(frame));
 
 // ---------- static parallax skyline ----------
 const SKYLINE = [];
@@ -811,7 +811,7 @@ function drawSmoke(g) {
 }
 
 function drawPlayer(g) {
-  const frame = game.mode === 'dead' ? 0 : Math.floor(game.propClock * 18) % 3;
+  const frame = Math.floor(game.propClock * PROP_FPS) % PROP_FRAMES;
   const sprite = blimpFrames[frame];
   g.drawImage(sprite, Math.round(PLAYER_X) - BLIMP_PX, Math.round(game.playerY) - BLIMP_PY);
 }
@@ -1092,7 +1092,11 @@ function step(now) {
   dt = clamp(dt, 0, 0.05);
 
   game.elapsed += dt;
-  game.propClock += dt;
+  if (game.mode === 'dead') {
+    game.propClock += dt * Math.max(0, 1 - game.deathT / PROP_SPIN_DOWN);
+  } else if (game.mode !== 'paused') {
+    game.propClock += dt;
+  }
   game.frames++;
   window.__diag.frames = game.frames;
 
