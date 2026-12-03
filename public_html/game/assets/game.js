@@ -28,6 +28,7 @@ const BLIMP_PX = 22;
 const BLIMP_PY = 16;
 const HIT_W = 14;           // hitbox noticeably smaller than the sprite
 const HIT_H = 8;
+const RESTART_DELAY = 2;    // s — Space / click ignored right after the crash
 
 // The black sky and the non-Spectrum environment accents.
 const BG = '#000000';
@@ -983,8 +984,10 @@ function drawDead(g) {
     });
   }
 
-  const blink = Math.floor(game.elapsed * 2) % 2 === 0;
-  if (blink) text(g, 'SPACE / CLICK - AGAIN', W / 2, 152, 1, COLORS.brightWhite, { align: 'center' });
+  if (game.deathT >= RESTART_DELAY) {
+    const blink = Math.floor(game.elapsed * 2) % 2 === 0;
+    if (blink) text(g, 'SPACE / CLICK - AGAIN', W / 2, 152, 1, COLORS.brightWhite, { align: 'center' });
+  }
   text(g, 'L LEADERBOARD', W / 2, 168, 1, COLORS.white, { align: 'center' });
 }
 
@@ -1108,7 +1111,10 @@ function step(now) {
 function onPrimary() {
   if (game.mode === 'menu') startGame();
   else if (game.mode === 'play') flap();
-  else if (game.mode === 'dead') startGame();
+  else if (game.mode === 'dead') {
+    if (game.deathT < RESTART_DELAY) return;
+    startGame();
+  }
   else if (game.mode === 'paused') game.mode = 'play';
 }
 
