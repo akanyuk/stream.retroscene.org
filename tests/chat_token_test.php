@@ -5,7 +5,7 @@
  * Run: php tests/chat_token_test.php
  */
 
-require_once dirname(__DIR__) . '/public_html/includes/chat_token.php';
+require_once dirname(__DIR__) . '/includes/chat_token.php';
 
 $failures = 0;
 $assertions = 0;

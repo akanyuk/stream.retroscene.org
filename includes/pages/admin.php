@@ -1,12 +1,14 @@
 <?php
+if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
+
 // Admin UI: reachable only by its direct link (/admin); no navigation entry points here.
 define('RECORDINGS_FUNCTIONS', true);
-require __DIR__.'/includes/format.php';
+require __DIR__.'/../format.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
 const ADMIN_IDLE = 3600;
-const ADMIN_CONFIG = __DIR__.'/../site-config.php';
-const ADMIN_REC_DIR = __DIR__.'/../rec';
+const ADMIN_CONFIG = __DIR__.'/../../site-config.php';
+const ADMIN_REC_DIR = __DIR__.'/../../rec';
 
 header('Cache-Control: no-store, max-age=0');
 header('X-Robots-Tag: noindex, nofollow');
@@ -57,7 +59,7 @@ function adminPageStart($title) {
         <meta name="robots" content="noindex,nofollow">
         <title><?php echo adminEsc($title)?></title>
         <link rel="stylesheet" href="/assets/vendor/bootstrap/bootstrap-5.3.9.min.css">
-        <link href="/assets/css/cover.css?v=<?php echo (int) @filemtime(__DIR__.'/assets/css/cover.css'); ?>" rel="stylesheet">
+        <link href="/assets/css/cover.css?v=<?php echo (int) @filemtime(dirname(__DIR__, 2).'/public_html/assets/css/cover.css'); ?>" rel="stylesheet">
         <style>
                 html { background-color: transparent; }
                 body.admin-body { display: block; text-align: left; box-shadow: none; background-image: none; }
@@ -353,10 +355,10 @@ function adminFormatSize($bytes) {
         return sprintf('%.1f %s', $value, $units[$unit]);
 }
 
-require __DIR__.'/includes/chat_store.php';
-require __DIR__.'/includes/game_store.php';
+require __DIR__.'/../chat_store.php';
+require __DIR__.'/../game_store.php';
 
-$const = require __DIR__.'/const.php';
+$const = require __DIR__.'/../const.php';
 
 $config = adminLoadConfig();
 if (

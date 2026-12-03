@@ -14,7 +14,7 @@ $const = array(
 // Editable branding lives in the untracked site-config.php at the repo root.
 // The password and other admin keys stay private; only these fields are exposed.
 $siteConfig = array();
-$configFile = __DIR__.'/../site-config.php';
+$configFile = dirname(__DIR__).'/site-config.php';
 if (is_file($configFile)) {
         $siteConfig = @include $configFile;
         if (is_array($siteConfig)) {

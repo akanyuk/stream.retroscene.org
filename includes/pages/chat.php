@@ -1,4 +1,6 @@
 <?php
+if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
+
 /**
  * Chat API: public history, SSO token exchange and message posting.
  *
@@ -8,10 +10,10 @@
  * site-config.php only and never leaves this process.
  */
 
-$const = include __DIR__.'/const.php';
-require __DIR__.'/includes/chat_token.php';
-require __DIR__.'/includes/chat_store.php';
-require __DIR__.'/includes/chat_http.php';
+$const = include __DIR__.'/../const.php';
+require __DIR__.'/../chat_token.php';
+require __DIR__.'/../chat_store.php';
+require __DIR__.'/../chat_http.php';
 
 const CHAT_COOKIE = 'stream_chat';
 const CHAT_COOKIE_TTL = 86400;
@@ -19,7 +21,7 @@ const CHAT_MAX_BODY = 65536;
 const CHAT_MAX_TEXT = 256;
 const CHAT_MAX_NAME = 200;
 
-$siteConfig = @include __DIR__.'/../site-config.php';
+$siteConfig = @include dirname(__DIR__, 2).'/site-config.php';
 $ssoSecret = is_array($siteConfig) && isset($siteConfig['chatSsoSecret'])
         ? (string) $siteConfig['chatSsoSecret']
         : '';

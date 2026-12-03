@@ -36,7 +36,7 @@ function gameStoreDir(): string {
     if (is_string($env) && $env !== '') {
         return $env;
     }
-    return dirname(dirname(__DIR__)) . '/var/game';
+    return dirname(__DIR__) . '/var/game';
 }
 
 /**

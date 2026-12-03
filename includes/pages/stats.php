@@ -1,4 +1,6 @@
 <?php
+if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
+
 header('Content-type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
@@ -27,7 +29,7 @@ if (
 }
 
 $viewerWindow = 60;
-$stateDir = __DIR__.'/../var';
+$stateDir = dirname(__DIR__, 2).'/var';
 
 if (!is_dir($stateDir) && !@mkdir($stateDir, 0775, true) && !is_dir($stateDir)) {
         $stateDir = sys_get_temp_dir();

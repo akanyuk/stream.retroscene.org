@@ -5,7 +5,7 @@
  * Run: php tests/chat_store_test.php
  */
 
-require_once dirname(__DIR__) . '/public_html/includes/chat_store.php';
+require_once dirname(__DIR__) . '/includes/chat_store.php';
 
 $failures = 0;
 $assertions = 0;

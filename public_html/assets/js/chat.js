@@ -532,7 +532,7 @@
     }
     state.loadingHistory = true;
 
-    var url = '/chat.php?action=history&after_id=' + encodeURIComponent(String(state.afterId));
+    var url = '/api/chat?action=history&after_id=' + encodeURIComponent(String(state.afterId));
 
     return fetch(url, {
       credentials: 'same-origin',
@@ -635,7 +635,7 @@
       if (!payload || typeof payload.token !== 'string' || !payload.token) {
         throw new Error('token');
       }
-      return fetch('/chat.php?action=auth', {
+      return fetch('/api/chat?action=auth', {
         method: 'POST',
         credentials: 'same-origin',
         headers: {
@@ -671,7 +671,7 @@
    * Sends one message; retries once after a silent re-authentication on 401.
    */
   function postMessage(text, retried) {
-    return fetch('/chat.php?action=post', {
+    return fetch('/api/chat?action=post', {
       method: 'POST',
       credentials: 'same-origin',
       headers: {
