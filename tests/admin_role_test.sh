@@ -97,6 +97,8 @@ expect_contains "$OWNER_BODY" 'value="operator_toggle"' 'owner gets the operator
 expect_contains "$OWNER_BODY" 'value="operator_password"' 'owner gets the operator password form'
 expect_contains "$OWNER_BODY" 'id="operator-current-password"' 'owner can reveal the current operator password'
 expect_match "$OWNER_BODY" 'type="password"[^>]*id="operator-current-password"|id="operator-current-password"[^>]*type="password"' 'current operator password is masked'
+expect_contains "$OWNER_BODY" 'data-admin-tab="voting"' 'owner sees the Voting tab'
+expect_contains "$OWNER_BODY" 'value="voting_toggle"' 'owner gets the voting toggle'
 expect_contains "$OWNER_BODY" "activate('branding', false)" 'owner lands on Branding by default'
 
 # The operator sees Recordings, Chat and Game, but no Settings and no writes.
@@ -104,6 +106,8 @@ login "$OPERATOR" operator-secret
 OPERATOR_BODY="$(dashboard "$OPERATOR")"
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="recordings"' 'operator sees Recordings'
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="game"' 'operator sees Game'
+expect_contains "$OPERATOR_BODY" 'data-admin-tab="voting"' 'operator sees the Voting tab'
+expect_contains "$OPERATOR_BODY" 'value="voting_toggle"' 'operator gets the voting toggle'
 expect_missing "$OPERATOR_BODY" 'data-admin-tab="settings"' 'operator has no Settings tab'
 expect_missing "$OPERATOR_BODY" 'value="save"' 'operator has no Branding save form'
 expect_missing "$OPERATOR_BODY" 'value="chat_toggle"' 'operator has no chat toggle'
@@ -117,6 +121,11 @@ expect_contains "$OPERATOR_BODY" "activate('recordings', false)" 'operator lands
 # Allowed moderation passes the role gate (missing file ends in a flash redirect).
 STATUS="$(post "$OPERATOR" delete --data-urlencode 'file=missing.mp4')"
 expect_status "$STATUS" 303 'operator may use recording actions'
+
+STATUS="$(post "$OPERATOR" voting_toggle)"
+expect_status "$STATUS" 303 'operator may toggle live voting'
+STATUS="$(post "$OPERATOR" save --data-urlencode 'titlePrefix=x' --data-urlencode 'header=x' --data-urlencode 'gameTitle=x')"
+expect_status "$STATUS" 403 'operator still cannot save branding'
 
 # Every owner-only action is refused straight away.
 for ACTION in save chat_toggle operator_toggle operator_password; do

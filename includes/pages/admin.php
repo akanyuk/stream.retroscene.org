@@ -483,8 +483,13 @@ if ($requestMethod === 'POST') {
                 $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
                 $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
                 $gameTitle = adminCleanText(isset($_POST['gameTitle']) ? $_POST['gameTitle'] : '', 32);
-                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null || $gameTitle === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300, game title: 32).');
+                $votingEventAlias = adminCleanText(isset($_POST['votingEventAlias']) ? $_POST['votingEventAlias'] : '', 32);
+                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null || $gameTitle === null || $votingEventAlias === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300, game title/event alias: 32).');
+                        adminRedirect();
+                }
+                if ($votingEventAlias !== '' && !preg_match('/^[a-z0-9_-]+$/', $votingEventAlias)) {
+                        adminFlash('danger', 'The event alias may contain only lowercase letters, digits, hyphens and underscores.');
                         adminRedirect();
                 }
                 if ($icon !== '') {
@@ -518,6 +523,7 @@ if ($requestMethod === 'POST') {
                 $updated['icon'] = $icon;
                 $updated['iconLink'] = $iconLink;
                 $updated['gameTitle'] = $gameTitle;
+                $updated['votingEventAlias'] = $votingEventAlias;
                 unset($updated['eventsUrl'], $updated['footerText']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
@@ -572,6 +578,18 @@ if ($requestMethod === 'POST') {
                         adminRedirect();
                 }
                 adminFlash('success', !empty($updated['chatEnabled']) ? 'Chat enabled.' : 'Chat disabled.');
+                adminRedirect();
+        }
+
+        if ($action === 'voting_toggle') {
+                $updated = $config;
+                $votingWasEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['votingEnabled'] : true;
+                $updated['votingEnabled'] = !$votingWasEnabled;
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', !empty($updated['votingEnabled']) ? 'Live voting enabled.' : 'Live voting disabled.');
                 adminRedirect();
         }
 
@@ -728,6 +746,8 @@ if (is_array($chat)) {
 $chatBroken = $chat === false;
 $chatConfigured = !empty($config['chatSsoSecret']);
 $chatEnabled = !empty($config['chatEnabled']);
+$votingEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['votingEnabled'] : true;
+$votingAlias = (isset($config['votingEventAlias']) && is_string($config['votingEventAlias'])) ? trim($config['votingEventAlias']) : '';
 
 $gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
 $gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
@@ -751,6 +771,7 @@ adminPageStart('Stream admin');
         <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
         <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
         <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
+        <button type="button" class="admin-tab" id="admin-tab-voting" data-admin-tab="voting" role="tab" aria-controls="admin-panel-voting" aria-selected="false">Voting</button>
 <?php if ($isOwner): ?>
         <button type="button" class="admin-tab" id="admin-tab-settings" data-admin-tab="settings" role="tab" aria-controls="admin-panel-settings" aria-selected="false">Settings</button>
 <?php endif; ?>
@@ -785,6 +806,11 @@ adminPageStart('Stream admin');
                         <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
                         <div class="form-text">Cyrillic is transliterated on the in-game canvas; HTML and chat keep the original text.</div>
                 </div>
+                <div class="mb-3">
+                        <label class="form-label" for="votingEventAlias">Live voting event alias</label>
+                        <input class="form-control" type="text" id="votingEventAlias" name="votingEventAlias" maxlength="32" pattern="[a-z0-9_-]*" placeholder="dh2027winter" value="<?php echo adminEsc(isset($config['votingEventAlias']) ? $config['votingEventAlias'] : '')?>">
+                        <div class="form-text">Lowercase letters, digits, hyphens and underscores, up to 32 characters. Empty keeps live voting inactive.</div>
+                </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
 <?php else: ?>
@@ -811,6 +837,11 @@ adminPageStart('Stream admin');
                         <label class="form-label" for="gameTitle">Game title</label>
                         <input class="form-control" type="text" id="gameTitle" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>" readonly>
                         <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="votingEventAlias">Live voting event alias</label>
+                        <input class="form-control" type="text" id="votingEventAlias" value="<?php echo adminEsc(isset($config['votingEventAlias']) ? $config['votingEventAlias'] : '')?>" readonly>
+                        <div class="form-text">Lowercase letters, digits, hyphens and underscores. The owner sets it in Branding.</div>
                 </div>
                 <p class="form-text mb-0">Read-only: only the owner can change branding.</p>
         </div>
@@ -1013,6 +1044,31 @@ adminPageStart('Stream admin');
 <?php endif; ?>
         <h3 class="h6 mt-4 mb-2">Audit</h3>
         <pre class="small mb-0"><?php echo adminEsc(implode("\n", $gameAudit), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
+</section>
+<section id="admin-panel-voting" class="admin-panel" data-admin-panel="voting" role="tabpanel" aria-labelledby="admin-tab-voting" hidden>
+        <h2 class="h5 mb-3">Voting</h2>
+        <div class="admin-card mb-3">
+                <p class="mb-0">Live voting is <strong><?php echo $votingEnabled ? 'enabled' : 'disabled'?></strong>.</p>
+                <form method="post" action="/admin" class="mt-3">
+                        <input type="hidden" name="action" value="voting_toggle">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm <?php echo $votingEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $votingEnabled ? 'Disable voting' : 'Enable voting'?></button>
+                </form>
+        </div>
+        <div class="admin-card mb-3">
+                <h3 class="h6">Event alias</h3>
+<?php if ($votingAlias === ''): ?>
+                <p class="mb-0">No event alias is set, so live voting stays off. Set it in Branding.</p>
+<?php else: ?>
+                <p class="mb-0 font-monospace"><?php echo adminEsc($votingAlias)?></p>
+<?php endif; ?>
+                <div class="form-text">The alias is read-only here; the owner edits it in Branding.</div>
+        </div>
+<?php if (!$chatConfigured || !$chatEnabled): ?>
+        <div class="alert alert-warning" role="alert">
+                Chat SSO is not available, so live voting stays off on the live page until chat is configured and enabled.
+        </div>
+<?php endif; ?>
 </section>
 <?php if ($isOwner): ?>
 <section id="admin-panel-settings" class="admin-panel" data-admin-panel="settings" role="tabpanel" aria-labelledby="admin-tab-settings" hidden>
