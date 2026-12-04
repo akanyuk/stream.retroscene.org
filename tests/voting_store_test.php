@@ -97,6 +97,19 @@ assert_same('failed fetch leaves the entry untouched', [
     'state' => ['open' => true, 'works' => []],
 ], votingStateRead($dir));
 
+// A second failure inside the 2-second throttle window must not hit events.
+$throttled = votingStateCached($dir, 'demo', 2, 30, 1006, function () use (&$failedCalls) {
+    $failedCalls++;
+    return null;
+});
+assert_same('failure throttle skips a second fetch', 1, $failedCalls);
+assert_same('failure throttle serves stale', true, $throttled['stale']);
+assert_same('failure throttle state', true, $throttled['state']['open']);
+assert_same('failure throttle records the attempt', [
+    'alias' => 'demo',
+    'attempted_at' => 1005,
+], votingStateAttemptRead($dir));
+
 $gone = votingStateCached($dir, 'demo', 2, 30, 1031, function () { return null; });
 assert_same('grace expired', null, $gone);
 assert_same('grace expiry leaves the entry untouched', 1000, votingStateRead($dir)['fetched_at']);
@@ -135,7 +148,7 @@ assert_same('same alias can serve stale after the ttl', true, votingStateCached(
 })['stale']);
 
 // Non-array fetch results are failures, not cacheable states.
-assert_same('non-array fetch falls back to stale', true, votingStateCached($dir, 'demo', 2, 30, 2003, function () {
+assert_same('non-array fetch falls back to stale', true, votingStateCached($dir, 'demo', 2, 30, 2006, function () {
     return false;
 })['stale']);
 assert_same('non-array fetch is not cached', 2000, votingStateRead($dir)['fetched_at']);
@@ -143,13 +156,13 @@ assert_same('non-array fetch is not cached', 2000, votingStateRead($dir)['fetche
 // Broken JSON is ignored, so a corrupt cache cannot serve a state.
 file_put_contents($dir . '/state.json', '{"alias":');
 assert_same('broken json reads null', null, votingStateRead($dir));
-assert_same('broken json has no stale fallback', null, votingStateCached($dir, 'demo', 2, 30, 2003, function () {
+assert_same('broken json has no stale fallback', null, votingStateCached($dir, 'demo', 2, 30, 2009, function () {
     return null;
 }));
-assert_same('broken json is replaced by a fresh fetch', true, votingStateCached($dir, 'demo', 2, 30, 2004, function () {
+assert_same('broken json is replaced by a fresh fetch', true, votingStateCached($dir, 'demo', 2, 30, 2011, function () {
     return ['open' => true, 'works' => []];
 })['state']['open']);
-assert_same('fresh fetch repairs the timestamp', 2004, votingStateRead($dir)['fetched_at']);
+assert_same('fresh fetch repairs the timestamp', 2011, votingStateRead($dir)['fetched_at']);
 
 // A structurally wrong entry is rejected instead of trusted.
 file_put_contents($dir . '/state.json', json_encode(['alias' => 7, 'fetched_at' => 2004, 'state' => []]));
@@ -167,7 +180,7 @@ assert_same('a throwing fetch falls back to stale', true, votingStateCached($dir
 assert_same('a throwing fetch keeps the last good timestamp', 3000, votingStateRead($dir)['fetched_at']);
 $entries = array_values(array_diff(scandir($dir), ['.', '..']));
 sort($entries);
-assert_same('store holds only state and lock files', ['state.json', 'voting.lock'], $entries);
+assert_same('store holds only state, attempt and lock files', ['attempt.json', 'state.json', 'voting.lock'], $entries);
 
 remove_tree($dir);
 assert_same('temp dir removed', false, is_dir($dir));

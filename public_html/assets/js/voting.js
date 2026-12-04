@@ -88,6 +88,18 @@
     }
   }
 
+  // The compact pill shows the work title, the viewer's own vote and a
+  // chevron affordance (the chevron itself is drawn by CSS ::after).
+  function updatePill(work) {
+    if (!pill) {
+      return;
+    }
+    var vote = work ? myVotes[work.id] : null;
+    pill.textContent = work
+      ? work.title + (vote ? ' · ' + vote : '')
+      : '';
+  }
+
   function normalizeVotes(map) {
     var clean = {};
     if (!map || typeof map !== 'object') {
@@ -331,7 +343,7 @@
     popup.classList.remove('is-announcement');
 
     if (pill) {
-      pill.textContent = work.title;
+      updatePill(work);
     }
     if (titleEl) {
       titleEl.textContent = work.title;
@@ -578,6 +590,7 @@
       } else {
         myVotes[work.id] = target;
       }
+      updatePill(work);
       pendingWorkID = null;
       renderAll();
       scheduleMobileCollapse();
@@ -629,6 +642,7 @@
       lastUserKey = '';
       dismissedWork = null;
       cancelAnnouncement();
+      closePanel();
       renderAll();
       return;
     }
@@ -692,12 +706,28 @@
         'X-Requested-With': 'XMLHttpRequest'
       }
     }).then(function (response) {
+      if (response.status === 503) {
+        // The kill switch answers 503 {"enabled":false}; an already open page
+        // must clear itself instead of keeping the last good state. Any other
+        // 503 body is an ordinary transient failure.
+        return response.json().catch(function () {
+          return null;
+        }).then(function (data) {
+          if (data && data.enabled === false) {
+            applyState(data);
+            return { killSwitch: true };
+          }
+          throw new Error('state failed');
+        });
+      }
       if (!response.ok) {
         throw new Error('state failed');
       }
       return response.json();
     }).then(function (data) {
-      applyState(data);
+      if (!data || !data.killSwitch) {
+        applyState(data);
+      }
     }).catch(function () {
       // Keep the last good state; the next poll tries again.
     }).then(function () {

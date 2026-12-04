@@ -22,6 +22,8 @@ DISABLED_SRV=""
 HLS_FILE="$ROOT/public_html/hls/main.m3u8"
 HLS_CREATED=0
 HARNESS_FILE="$ROOT/public_html/voting_ui_harness_$$.html"
+POLL_NAME="voting_ui_poll_$$.php"
+POLL_FILE="$ROOT/public_html/$POLL_NAME"
 cleanup() {
     for pid in "$SRV" "$STUB_SRV" "$DISABLED_SRV"; do
         if [ -n "$pid" ]; then
@@ -33,7 +35,7 @@ cleanup() {
         rm -f "$HLS_FILE"
         rmdir "$ROOT/public_html/hls" 2>/dev/null || true
     fi
-    rm -f "$HARNESS_FILE"
+    rm -f "$HARNESS_FILE" "$POLL_FILE"
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -105,6 +107,28 @@ echo '{"error":"Unknown action"}';
 PHP
 
 # --- Stream and stub servers -------------------------------------------------
+
+# A test-only poll endpoint for the kill-switch harness: the first poll is a
+# normal open state, later polls answer the real 503 {"enabled":false}.
+cat >"$POLL_FILE" <<'PHP'
+<?php
+$dir = '__COUNTDIR__';
+$count = (int) @file_get_contents($dir . '/poll-count');
+@file_put_contents($dir . '/poll-count', (string) ($count + 1));
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+if ($count < 1) {
+    echo '{"enabled":true,"open":true,"stale":false,"user":null,"state":{'
+        . '"open":true,"category":"Demo compo","coming":null,"end":null,"works":[{'
+        . '"id":9,"title":"Kill Switch Work","author":"Author K",'
+        . '"competitionTitle":"Demo compo","position":1,"screenshot":"",'
+        . '"options":[1,2,3,4,5,6,7,8,9,10]}]}}';
+    exit;
+}
+http_response_code(503);
+echo '{"enabled":false}';
+PHP
+sed -i "s|__COUNTDIR__|$TMP|" "$POLL_FILE"
 
 VOTING_UI_STUB_DIR="$TMP" \
     php -S 127.0.0.1:"$STUB_PORT" "$TMP/stub.php" >"$TMP/stub.log" 2>&1 &
@@ -217,6 +241,8 @@ ok 'one work renders the popup title as text with the guest CTA'
 run_dom "$BASE" 2500 "375,667" "$TMP/dom-mobile.html" mobile
 grep -q 'voting-popup-pill' "$TMP/dom-mobile.html" \
     || fail 'the mobile pill element is missing'
+grep -Eq 'id="voting-popup-pill"[^>]*>[^<]*Pilot' "$TMP/dom-mobile.html" \
+    || fail 'the mobile pill does not show the work title'
 grep -Eq 'id="voting-popup"[^>]*is-compact' "$TMP/dom-mobile.html" \
     || fail 'the mobile popup did not start collapsed'
 ok '375x667 renders the collapsed pill'
@@ -381,6 +407,73 @@ if grep -q 'voting.js' "$TMP/dom-disabled.html"; then
     fail 'disabled voting must not load voting.js'
 fi
 ok 'voting disabled renders no popup after 2.5 s'
+
+# --- Kill switch reaches an already open page -------------------------------
+# A same-origin harness runs the real voting.js with a first poll that is a
+# normal open state and later polls that answer 503 {"enabled":false}; the
+# popup and nav must disappear without a reload. pollMs is shortened so the
+# transition is deterministic under --dump-dom virtual time.
+cat >"$HARNESS_FILE" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voting kill switch harness</title></head>
+<body data-popup-before="unknown" data-nav-before="unknown"
+      data-popup-after="unknown" data-nav-after="unknown">
+<div id="nav-voting" hidden></div>
+<div id="votingPanel"></div>
+<div id="offline-panel" hidden></div>
+<div id="voting-popup" hidden>
+  <div id="voting-popup-card">
+    <button type="button" class="voting-popup-close"></button>
+    <div id="voting-popup-pill" class="voting-popup-pill"></div>
+    <div id="voting-popup-title" class="voting-popup-title"></div>
+    <div id="voting-popup-author" class="voting-popup-author"></div>
+    <div id="voting-popup-scale" class="voting-popup-scale"></div>
+    <div id="voting-popup-more" class="voting-popup-more" hidden></div>
+    <div id="voting-popup-status" class="voting-popup-status"></div>
+    <div id="voting-popup-guest" class="voting-popup-guest" hidden></div>
+  </div>
+</div>
+<script>
+window.streamIsOnline = true;
+window.streamVoting = {
+  enabled: true,
+  stateUrl: '/__POLL__',
+  ssoUrl: '',
+  pollMs: 500
+};
+(function () {
+  function flag(name, visible) {
+    document.body.setAttribute(name, visible ? 'visible' : 'hidden');
+  }
+
+  window.setTimeout(function () {
+    flag('data-popup-before', !document.getElementById('voting-popup').hidden);
+    flag('data-nav-before', !document.getElementById('nav-voting').hidden);
+  }, 250);
+
+  window.setTimeout(function () {
+    flag('data-popup-after', !document.getElementById('voting-popup').hidden);
+    flag('data-nav-after', !document.getElementById('nav-voting').hidden);
+  }, 2000);
+})();
+</script>
+<script src="/assets/js/voting.js"></script>
+</body>
+</html>
+HTML
+sed -i "s|__POLL__|$POLL_NAME|" "$HARNESS_FILE"
+run_url "$BASE/voting_ui_harness_$$.html" 4000 "1280,720" \
+    "$TMP/dom-killswitch.html" killswitch
+grep -q 'data-popup-before="visible"' "$TMP/dom-killswitch.html" \
+    || fail 'the popup was not visible before the kill switch'
+grep -q 'data-nav-before="visible"' "$TMP/dom-killswitch.html" \
+    || fail 'the nav item was not visible before the kill switch'
+grep -q 'data-popup-after="hidden"' "$TMP/dom-killswitch.html" \
+    || fail 'the popup stayed visible after the 503 kill switch'
+grep -q 'data-nav-after="hidden"' "$TMP/dom-killswitch.html" \
+    || fail 'the nav item stayed visible after the 503 kill switch'
+ok 'an open page clears the popup and nav on a 503 kill switch'
 
 echo "ok - live voting UI test passed"
 exit 0
