@@ -18,6 +18,8 @@
   ];
   var AUTH_TIMEOUT = 5000;
   var STATUS_TIMEOUT = 6000;
+  var PRESENCE_VISIBLE = 15000;
+  var PRESENCE_HIDDEN = 30000;
 
   var dom = chatDom();
   if (!dom.panel || !dom.messages || !dom.form || !dom.text) {
@@ -40,6 +42,12 @@
     reload: false,
     submitting: false,
     authPending: null,
+    authed: null,
+    online: [],
+    onlineView: false,
+    presenceTimer: null,
+    presenceStopped: false,
+    presenceRetried: false,
     pollTimer: null,
     statusTimer: null
   };
@@ -51,6 +59,9 @@
     return {
       panel: document.getElementById('chat-panel'),
       messages: document.getElementById('chat-messages'),
+      onlineToggle: document.getElementById('chat-online-toggle'),
+      onlineLabel: document.getElementById('chat-online-label'),
+      onlineList: document.getElementById('chat-online-list'),
       newButton: document.getElementById('chat-new'),
       status: document.getElementById('chat-status'),
       form: document.getElementById('chat-form'),
@@ -453,7 +464,7 @@
     state.pendingNew += count;
     dom.newButton.textContent = state.pendingNew + ' new message'
       + (state.pendingNew === 1 ? '' : 's') + ' ↓';
-    dom.newButton.hidden = false;
+    dom.newButton.hidden = state.onlineView;
   }
 
   function resetFeed() {
@@ -485,6 +496,8 @@
       return;
     }
     state.epoch = epoch;
+
+    updateOnline(Array.isArray(payload.online) ? payload.online : []);
 
     var nearBottom = isNearBottom();
     var added = 0;
@@ -573,6 +586,7 @@
 
   function showLogin() {
     var nearBottom = isNearBottom();
+    state.authed = false;
     if (dom.form) {
       dom.form.hidden = true;
     }
@@ -582,6 +596,7 @@
     if (dom.loginLink) {
       dom.loginLink.href = chatEventsBase + '/sso?return_to=' + encodeURIComponent(window.location.href);
     }
+    applyLayout();
     if (nearBottom) {
       scrollToBottomSoon();
     }
@@ -589,6 +604,7 @@
 
   function showComposer() {
     var nearBottom = isNearBottom();
+    state.authed = true;
     if (dom.login) {
       dom.login.hidden = true;
     }
@@ -596,6 +612,7 @@
       dom.form.hidden = false;
       autosize();
     }
+    applyLayout();
     if (nearBottom) {
       scrollToBottomSoon();
     }
@@ -834,8 +851,257 @@
     }
   }
 
+  /**
+   * "just now" / "12m" / "1h 5m" from a number of seconds.
+   */
+  function compactDuration(seconds) {
+    var value = Math.max(0, Math.floor(Number(seconds) || 0));
+    if (value < 60) {
+      return 'just now';
+    }
+    var minutes = Math.floor(value / 60);
+    if (minutes < 60) {
+      return minutes + 'm';
+    }
+    var hours = Math.floor(minutes / 60);
+    var rest = minutes % 60;
+    return hours + 'h' + (rest ? ' ' + rest + 'm' : '');
+  }
+
+  /**
+   * Relative "just now" / "2m ago" text.
+   */
+  function agoText(seconds) {
+    var value = Math.max(0, Math.floor(Number(seconds) || 0));
+    return value < 60 ? 'just now' : compactDuration(value) + ' ago';
+  }
+
+  /**
+   * Relative "wrote ..." text for the last message.
+   */
+  function lastMessageText(seconds) {
+    return 'wrote ' + agoText(seconds);
+  }
+
+  /**
+   * Metrics and tooltip for one online row.
+   */
+  function onlineMetrics(item, now) {
+    var since = Number(item.since);
+    var lastPost = item.last_post == null ? 0 : Number(item.last_post);
+    var inChat = since > 0 ? Math.max(0, now - since) : 0;
+    var sinceText = compactDuration(inChat);
+    var lastAge = lastPost > 0 ? Math.max(0, now - lastPost) : 0;
+    var lastText = lastPost > 0 ? lastMessageText(lastAge) : 'silent';
+    var title = 'In chat: ' + sinceText;
+    title += lastPost > 0 ? '; last message ' + agoText(lastAge) : '; no messages yet';
+    return { text: sinceText + ' · ' + lastText, title: title };
+  }
+
+  /**
+   * Rebuilds the online list, keeping its scroll position and sorting "you"
+   * first, then by name.
+   */
+  function renderOnlineList() {
+    if (!dom.onlineList) {
+      return;
+    }
+    var scroll = dom.onlineList.scrollTop;
+    dom.onlineList.textContent = '';
+
+    if (state.online.length === 0) {
+      var empty = document.createElement('div');
+      empty.className = 'chat-online-empty';
+      empty.textContent = 'No one is online yet';
+      dom.onlineList.appendChild(empty);
+      dom.onlineList.scrollTop = scroll;
+      return;
+    }
+
+    var rows = state.online.slice().sort(function (a, b) {
+      if (!!a.me !== !!b.me) {
+        return a.me ? -1 : 1;
+      }
+      return String(a.name || '').localeCompare(String(b.name || ''), undefined, { sensitivity: 'base' });
+    });
+    var now = Math.floor(Date.now() / 1000);
+
+    rows.forEach(function (item) {
+      var name = String(item.name || '');
+      var row = document.createElement('button');
+      row.type = 'button';
+      row.className = 'chat-online-row';
+      row.setAttribute('data-name', name);
+
+      var dot = document.createElement('span');
+      dot.className = 'chat-online-dot';
+      dot.style.backgroundColor = messageColor(name);
+      row.appendChild(dot);
+
+      var nameElement = document.createElement('span');
+      nameElement.className = 'chat-online-name';
+      nameElement.textContent = name;
+      row.appendChild(nameElement);
+
+      if (item.me) {
+        var me = document.createElement('span');
+        me.className = 'chat-online-me';
+        me.textContent = '(you)';
+        row.appendChild(me);
+      }
+
+      var metrics = document.createElement('span');
+      metrics.className = 'chat-online-metrics';
+      var info = onlineMetrics(item, now);
+      metrics.textContent = info.text;
+      metrics.title = info.title;
+      row.appendChild(metrics);
+
+      dom.onlineList.appendChild(row);
+    });
+    dom.onlineList.scrollTop = scroll;
+  }
+
+  /**
+   * Applies the online list from one history payload.
+   */
+  function updateOnline(list) {
+    var items = [];
+    if (Array.isArray(list)) {
+      list.forEach(function (item) {
+        if (!item || typeof item.name !== 'string' || item.name === '') {
+          return;
+        }
+        items.push({
+          name: item.name,
+          me: item.me === true,
+          since: Number(item.since) || 0,
+          last_post: item.last_post == null ? null : Number(item.last_post)
+        });
+      });
+    }
+    state.online = items;
+    if (dom.onlineLabel && !state.onlineView) {
+      dom.onlineLabel.textContent = 'Online (' + items.length + ')';
+    }
+    renderOnlineList();
+  }
+
+  /**
+   * Shows/hides the chat feed, list and composer for the current mode.
+   */
+  function applyLayout() {
+    if (!dom.onlineList) {
+      return;
+    }
+    var open = state.onlineView;
+    dom.messages.hidden = open;
+    dom.onlineList.hidden = !open;
+    if (dom.newButton) {
+      dom.newButton.hidden = open || state.pendingNew === 0;
+    }
+    if (dom.status) {
+      dom.status.hidden = open;
+    }
+    if (dom.login) {
+      dom.login.hidden = open || state.authed !== false;
+    }
+    if (dom.form) {
+      dom.form.hidden = open || state.authed !== true;
+    }
+    if (dom.onlineLabel) {
+      dom.onlineLabel.textContent = open ? '← Chat' : 'Online (' + state.online.length + ')';
+    }
+    if (dom.onlineToggle) {
+      dom.onlineToggle.setAttribute('aria-expanded', open ? 'true' : 'false');
+    }
+  }
+
+  /**
+   * Switches between the chat feed and the online list.
+   */
+  function setOnlineView(open) {
+    var next = !!open;
+    if (!dom.onlineList || !dom.onlineToggle || state.onlineView === next) {
+      return;
+    }
+    state.onlineView = next;
+    applyLayout();
+    if (next) {
+      var first = dom.onlineList.querySelector('.chat-online-row');
+      if (first) {
+        first.focus();
+      } else {
+        dom.onlineToggle.focus();
+      }
+      dom.onlineList.scrollTop = 0;
+    } else {
+      dom.onlineToggle.focus();
+    }
+  }
+
+  /**
+   * One heartbeat request; the cookie is HttpOnly and sent automatically.
+   */
+  function presenceRequest() {
+    return fetch('/api/chat?action=presence', {
+      method: 'POST',
+      credentials: 'same-origin',
+      cache: 'no-store',
+      headers: {
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      }
+    });
+  }
+
+  function schedulePresence() {
+    clearTimeout(state.presenceTimer);
+    if (state.presenceStopped) {
+      return;
+    }
+    state.presenceTimer = setTimeout(function () {
+      sendPresence();
+    }, document.hidden ? PRESENCE_HIDDEN : PRESENCE_VISIBLE);
+  }
+
+  function sendPresence() {
+    clearTimeout(state.presenceTimer);
+    if (state.presenceStopped) {
+      return Promise.resolve();
+    }
+    return presenceRequest().then(function (response) {
+      if (response.status === 401 && !state.presenceRetried) {
+        state.presenceRetried = true;
+        return silentAuth().then(function (ok) {
+          if (!ok) {
+            state.presenceStopped = true;
+            return null;
+          }
+          return presenceRequest().then(function (second) {
+            if (second.status === 401 || second.status === 403 || second.status === 503) {
+              state.presenceStopped = true;
+            }
+            return null;
+          });
+        });
+      }
+      if (response.status === 401 || response.status === 403 || response.status === 503) {
+        state.presenceStopped = true;
+      }
+      return null;
+    }).catch(function () {
+      // A transient network error is retried on the next scheduled heartbeat.
+    }).then(function () {
+      if (!state.presenceStopped) {
+        schedulePresence();
+      }
+    });
+  }
+
   function init() {
     updateCount();
+    applyLayout();
 
     dom.form.addEventListener('submit', onSubmit);
     dom.text.addEventListener('keydown', onTextKeydown);
@@ -887,15 +1153,49 @@
       }
     });
 
+    if (dom.onlineToggle) {
+      dom.onlineToggle.addEventListener('click', function () {
+        setOnlineView(!state.onlineView);
+      });
+    }
+
+    if (dom.onlineList) {
+      dom.onlineList.addEventListener('click', function (event) {
+        var row = event.target.closest('.chat-online-row');
+        if (!row) {
+          return;
+        }
+        event.preventDefault();
+        var name = row.getAttribute('data-name') || '';
+        setOnlineView(false);
+        if (name) {
+          insertComposerText(name + ', ');
+        }
+      });
+    }
+
+    document.addEventListener('keydown', function (event) {
+      if (event.key === 'Escape' && state.onlineView) {
+        event.preventDefault();
+        setOnlineView(false);
+      }
+    });
+
     document.addEventListener('visibilitychange', function () {
       schedulePolling();
-      if (!document.hidden && dom.form.hidden && !state.authPending) {
+      if (document.hidden) {
+        schedulePresence();
+        return;
+      }
+      sendPresence();
+      if (dom.form.hidden && !state.authPending) {
         silentAuth();
       }
     });
 
     loadHistory();
     schedulePolling();
+    sendPresence();
     silentAuth();
   }
 

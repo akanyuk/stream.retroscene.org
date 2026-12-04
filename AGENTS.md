@@ -66,8 +66,9 @@ The panel is rendered by `includes/pages/live.php` only when `$const['chatEnable
 | Method / URL | Purpose |
 |---|---|
 | `GET /` | live page; renders `#chat-panel` when chat is enabled |
-| `GET /api/chat?action=history&after_id=N` | public feed: `enabled`, `epoch`, `messages`, `deleted` |
+| `GET /api/chat?action=history&after_id=N` | public feed: `enabled`, `epoch`, `messages`, `deleted`, `online` |
 | `POST /api/chat?action=auth` | verify the events JWT and set the `stream_chat` cookie |
+| `POST /api/chat?action=presence` | refresh the signed-in user’s online presence (`204`) |
 | `POST /api/chat?action=post` | append one message (requires the chat cookie) |
 | `GET <chatEventsUrl>/api/sso/identity` | events side: CORS-restricted JWT for the current events user |
 | `GET <chatEventsUrl>/sso?return_to=<stream>` | events side: login page, or redirect back when already logged in |
@@ -80,10 +81,10 @@ Config keys:
 | `chatSsoSecret` | `site-config.php` | shared HMAC secret; must equal events `sso.chat_secret`; never printed or copied into `$const` |
 | `chatEventsUrl` | `const.php` (default `https://events.retroscene.org`), overridable in `site-config.php` | base URL of the events site for SSO |
 
-- `includes/pages/chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
+- `includes/pages/chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth`, `presence` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
 - `auth` verifies the events token (`iss` = events base URL, `aud` = `stream`, unexpired `exp`) with `chatSsoSecret`, requires a numeric `sub` and a string `realname`, then sets the HttpOnly `stream_chat` cookie (24 h, `SameSite=Lax`, `Secure` on HTTPS) signed with the same secret. `post` accepts 1–256 UTF-8 characters, strips control characters, collapses runs of blank lines to one, and appends `uid`, `name`, `text`, `posted`, `deleted` (game announcements additionally carry `system: true` and a validated `accent` of `gold` or `silver`).
-- `/assets/js/chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. System messages (game trophy announcements) get the `chat-message-system` class and a `chat-message-system-gold` or `chat-message-system-silver` class: gold `#ffd166` for a first place (new or updated), silver `#d7d9e0` for other places, and the silver variant filters the trophy to grey; they are not quotable. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
-- The store is `var/chat/` (above the docroot): `messages.jsonl`, `state.json` (`next_id`, `epoch`), `rate.json`, `chat.lock`. Writers take an exclusive `flock` and replace files through `tmp` + `rename`; readers do not lock. Retention is 24 h, the history is capped at 5000 messages, and posting is limited to 1 message per 2 s and 10 per 30 s per user id.
+- `/assets/js/chat.js` loads the history, polls every 3 s (10 s while the tab is hidden) with `after_id`, deduplicates by id, applies tombstones and `epoch` resets, autoscrolls only when already at the bottom, and renders text via `textContent`. It also sends a silent `presence` heartbeat immediately, then every 15 s (visible) or 30 s (hidden); one 401 triggers a silent re-authentication, after which a failed heartbeat stops until the next page load. The `Online (N)` header switches the panel to the online list (`← Chat` / `Esc` returns) and a name click inserts `Name, ` like the message-name click. System messages (game trophy announcements) get the `chat-message-system` class and a `chat-message-system-gold` or `chat-message-system-silver` class: gold `#ffd166` for a first place (new or updated), silver `#d7d9e0` for other places, and the silver variant filters the trophy to grey; they are not quotable. On load it silently calls `${chatEventsUrl}/api/sso/identity` with credentials; failures fall back to the “Log in via events” link (`/sso?return_to=`). There is no logout in the chat.
+- The store is `var/chat/` (above the docroot): `messages.jsonl`, `state.json` (`next_id`, `epoch`), `rate.json`, `presence.json`, `chat.lock`, `presence.lock`. Writers take an exclusive `flock` and replace files through `tmp` + `rename`; readers do not lock. Retention is 24 h, the history is capped at 5000 messages, and posting is limited to 1 message per 2 s and 10 per 30 s per user id. Presence lives 45 s after the last heartbeat, is capped at 500 users, and a broken `presence.json` is treated as an empty online list; a successful `post` also refreshes the author’s presence.
 - Admin moderation is the Chat section of `/admin`: the enable/disable toggle writes `chatEnabled` to `site-config.php`; the page lists the latest 200 messages, deletes one (tombstone `Message deleted by moderator`), permanently removes an already deleted message (`Remove`, purged from the JSONL and a new `epoch` is issued), or clears the log (new `epoch`, ids keep counting).
 
 ### Game
@@ -122,11 +123,11 @@ Config keys (from `site-config.php` through `const.php`):
 | `public_html/assets/css/`, `public_html/assets/js/` | Site CSS (`cover.css`) and JS (`chat.js`, `live.js`) |
 | `includes/pages/recordings.php` | 301 redirect for old `/recordings?file=` links; the archive is the offcanvas panel on `/` |
 | `includes/pages/admin.php` | Admin UI; `/admin` is a router route, no nav entry |
-| `includes/pages/chat.php` | Chat JSON API (`history`, `auth`, `post`) |
+| `includes/pages/chat.php` | Chat JSON API (`history`, `auth`, `presence`, `post`) |
 | `public_html/assets/js/chat.js` | Live-page chat client: history polling, silent SSO, composer |
 | `public_html/assets/js/live.js` | Single-page player switching: live HLS vs recording, offcanvas, `?file=`, nav/title state |
 | `includes/chat_token.php` | JWT verification and `stream_chat` cookie encode/decode |
-| `includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit |
+| `includes/chat_store.php` | JSONL chat store: retention, cap, tombstones, clear, rate limit, presence |
 | `includes/pages/game.php` | Offline game shell (`/game/`) |
 | `public_html/assets/game/` | Game styles and clients (`game.css`, `game.js`, `leaderboard.js`) |
 | `includes/pages/game_api.php` | Game JSON API: public boards, run tokens, score submission, chat announcements |
@@ -307,9 +308,11 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `includes/game_store.php` | JSONL boards, run nonces, rate limits, 30-day prune, audit log |
 | `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
 | `tests/chat_store_test.php` | TAP-style tests for the JSONL store and rate limit |
+| `tests/chat_presence_test.php` | TAP-style tests for presence TTL, cap, coalescing and repair |
 | `tests/game_http_test.php` | TAP-style tests for the score rule and announcement wording |
 | `tests/game_store_test.php` | TAP-style tests for the board store and prune |
 | `tests/game_token_test.php` | TAP-style tests for run tokens and nonce consumption |
+| `tests/chat_api_test.sh` | Chat API smoke: heartbeat, `online`, `me`, posting updates `last_post` |
 | `tests/router_test.sh` | Route table: 200/301/404, old URLs gone, static assets bypass the router |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
@@ -349,7 +352,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 ## Testing & QA
 
-- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Six plain-PHP TAP-style test files live in `tests/` (three chat, three game); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game API, routing, a headless-Chromium game smoke, and the offline panel. Other checks are `php -l`, `node --check`, route checks, and stream probes.
+- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Seven plain-PHP TAP-style test files live in `tests/` (four chat, three game); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game API, the chat API/presence, routing, a headless-Chromium game smoke, and the offline panel. Other checks are `php -l`, `node --check`, route checks, and stream probes.
 - **Syntax check after edits:**
   ```bash
   find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php
@@ -359,8 +362,9 @@ curl -s http://127.0.0.1/hls/main.m3u8
   php tests/chat_token_test.php
   php tests/chat_store_test.php
   php tests/chat_http_test.php
+  php tests/chat_presence_test.php
   ```
-  All three print TAP `ok` lines and exit non-zero on failure.
+  All four print TAP `ok` lines and exit non-zero on failure. `bash tests/chat_api_test.sh` checks the heartbeat and `online` payload through `php -S`; it skips without `chatEnabled` and `chatSsoSecret`.
 - **Game tests:**
   ```bash
   php tests/game_http_test.php            # score rule and announcement wording

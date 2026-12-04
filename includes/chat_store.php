@@ -6,7 +6,9 @@
  *   messages.jsonl  one message record per line, append-only until compacted
  *   state.json      {"next_id":N,"epoch":"<32 hex>"}
  *   rate.json       {"<uid>":[<unix timestamp>, ...]}
- *   chat.lock       flock() target for writers
+ *   presence.json   {"<uid>":{"name":"...","since":N,"last_seen":N,"last_post":N|null}}
+ *   chat.lock       flock() target for message/rate writers
+ *   presence.lock   flock() target for presence writers
  *
  * Readers never lock: writers always replace whole files through a temporary
  * file and rename(), so a reader sees either the old or the new version.
@@ -23,12 +25,163 @@ const CHAT_MAX_LENGTH = 256;
 const CHAT_RATE_INTERVAL = 2;
 const CHAT_RATE_WINDOW = 30;
 const CHAT_RATE_MAX = 10;
+const CHAT_PRESENCE_TTL = 45;
+const CHAT_PRESENCE_MAX = 500;
+const CHAT_PRESENCE_WRITE_INTERVAL = 5;
 
 /**
  * Absolute path of the chat store directory (above the document root).
  */
 function chatStoreDir(): string {
+    $env = getenv('CHAT_DATA_DIR');
+    if (is_string($env) && $env !== '') {
+        return $env;
+    }
     return dirname(__DIR__) . '/var/chat';
+}
+
+/**
+ * Reads the online list, dropping entries older than the presence TTL.
+ *
+ * Returns uid => ['name', 'since', 'last_seen', 'last_post']. A missing or
+ * unreadable presence file is an empty list; presence is best-effort and must
+ * never take the chat down.
+ */
+function chatStorePresenceRead(string $dir, int $now): array {
+    $data = chatStoreLoadJsonFile($dir . '/presence.json');
+    if (!is_array($data)) {
+        return array();
+    }
+    $cutoff = $now - CHAT_PRESENCE_TTL;
+    $online = array();
+    foreach ($data as $key => $row) {
+        $uid = (int) $key;
+        if ($uid <= 0 || !is_array($row)) {
+            continue;
+        }
+        $lastSeen = isset($row['last_seen']) && is_numeric($row['last_seen'])
+            ? (int) $row['last_seen']
+            : 0;
+        if ($lastSeen <= $cutoff) {
+            continue;
+        }
+        $name = isset($row['name']) && is_string($row['name']) ? trim($row['name']) : '';
+        if ($name === '') {
+            continue;
+        }
+        $since = isset($row['since']) && is_numeric($row['since']) ? (int) $row['since'] : $lastSeen;
+        if ($since <= 0 || $since > $lastSeen) {
+            $since = $lastSeen;
+        }
+        $lastPost = isset($row['last_post']) && is_numeric($row['last_post']) && (int) $row['last_post'] > 0
+            ? (int) $row['last_post']
+            : null;
+        $online[$uid] = array(
+            'name' => $name,
+            'since' => $since,
+            'last_seen' => $lastSeen,
+            'last_post' => $lastPost,
+        );
+    }
+    return $online;
+}
+
+/**
+ * Creates or refreshes one presence record.
+ *
+ * Returns false on a lock/read/write failure. A repeat within
+ * CHAT_PRESENCE_WRITE_INTERVAL is a successful no-op unless $force is true.
+ */
+function chatStorePresenceTouch(
+    string $dir,
+    int $uid,
+    string $name,
+    int $now,
+    ?int $lastPost = null,
+    bool $force = false
+): bool {
+    if ($uid <= 0 || $name === '') {
+        return false;
+    }
+    if (!chatStoreEnsureDir($dir)) {
+        return false;
+    }
+    $lock = chatStorePresenceLock($dir);
+    if ($lock === null) {
+        return false;
+    }
+    try {
+        $data = chatStoreLoadJsonFile($dir . '/presence.json');
+        if (!is_array($data)) {
+            $data = array();
+        }
+        $cutoff = $now - CHAT_PRESENCE_TTL;
+        $kept = array();
+        foreach ($data as $key => $row) {
+            $id = (int) $key;
+            if ($id <= 0 || !is_array($row)) {
+                continue;
+            }
+            $lastSeen = isset($row['last_seen']) && is_numeric($row['last_seen'])
+                ? (int) $row['last_seen']
+                : 0;
+            if ($lastSeen <= $cutoff) {
+                continue;
+            }
+            $kept[$id] = array(
+                'name' => isset($row['name']) && is_string($row['name']) ? $row['name'] : '',
+                'since' => isset($row['since']) && is_numeric($row['since']) ? (int) $row['since'] : $lastSeen,
+                'last_seen' => $lastSeen,
+                'last_post' => isset($row['last_post']) && is_numeric($row['last_post']) && (int) $row['last_post'] > 0
+                    ? (int) $row['last_post']
+                    : null,
+            );
+        }
+
+        $existing = isset($kept[$uid]) ? $kept[$uid] : null;
+        if (!$force && $existing !== null && $now - $existing['last_seen'] < CHAT_PRESENCE_WRITE_INTERVAL) {
+            return true;
+        }
+        $since = $existing !== null && $existing['since'] > 0 ? $existing['since'] : $now;
+        $post = $existing !== null && $existing['last_post'] !== null ? $existing['last_post'] : 0;
+        if ($lastPost !== null && $lastPost > $post) {
+            $post = $lastPost;
+        }
+        $kept[$uid] = array(
+            'name' => $name,
+            'since' => $since,
+            'last_seen' => $now,
+            'last_post' => $post > 0 ? $post : null,
+        );
+        if (count($kept) > CHAT_PRESENCE_MAX) {
+            uasort($kept, static function (array $a, array $b): int {
+                return $b['last_seen'] <=> $a['last_seen'];
+            });
+            $kept = array_slice($kept, 0, CHAT_PRESENCE_MAX, true);
+        }
+        $json = json_encode(
+            $kept,
+            JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE
+        );
+        return is_string($json) && chatStoreWriteAtomic($dir . '/presence.json', $json);
+    } finally {
+        chatStoreUnlock($lock);
+    }
+}
+
+/**
+ * Takes the exclusive presence writer lock; returns the handle or null.
+ */
+function chatStorePresenceLock(string $dir) {
+    $handle = @fopen($dir . '/presence.lock', 'c');
+    if ($handle === false) {
+        return null;
+    }
+    if (!flock($handle, LOCK_EX)) {
+        fclose($handle);
+        return null;
+    }
+    return $handle;
 }
 
 /**

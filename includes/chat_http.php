@@ -46,9 +46,10 @@ function chatIsSameOrigin(array $server): bool {
  * 'messages' => [...]]. Messages are limited to ids greater than $afterId,
  * while `deleted` lists every tombstone id regardless of $afterId so clients
  * can learn about deletions of messages they already hold. `epoch` passes
- * through unchanged and lets clients detect a clear.
+ * through unchanged and lets clients detect a clear. `online` is the already
+ * prepared presence list (name, me, since, last_post).
  */
-function chatHistoryPayload(array $store, int $afterId): array {
+function chatHistoryPayload(array $store, int $afterId, array $online = array()): array {
     $messages = array();
     $deleted = array();
     foreach (($store['messages'] ?? array()) as $message) {
@@ -64,5 +65,6 @@ function chatHistoryPayload(array $store, int $afterId): array {
         'epoch' => (string) ($store['epoch'] ?? ''),
         'messages' => $messages,
         'deleted' => $deleted,
+        'online' => array_values($online),
     );
 }

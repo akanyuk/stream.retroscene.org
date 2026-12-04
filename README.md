@@ -113,7 +113,7 @@ While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game
 |---|---|
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
-| `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, posting |
+| `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
 | `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
@@ -123,7 +123,7 @@ While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (three chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
 
 ## Notes
 

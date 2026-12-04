@@ -80,6 +80,13 @@ assert_same('deleted lists every tombstone id', [4, 7], $payload['deleted']);
 assert_same('deleted includes an id older than after_id', true, in_array(4, $payload['deleted'], true));
 assert_same('empty after_id returns everything', [4, 5, 6, 7], array_column(chatHistoryPayload($store, 0)['messages'], 'id'));
 assert_same('an empty store yields empty lists', [], chatHistoryPayload(['epoch' => 'e', 'messages' => []], 0)['deleted']);
+$online = [
+    ['name' => 'Ada', 'me' => true, 'since' => 900, 'last_post' => null],
+    ['name' => 'Bob', 'me' => false, 'since' => 950, 'last_post' => 960],
+];
+$withOnline = chatHistoryPayload($store, 5, $online);
+assert_same('history payload carries the online list', $online, $withOnline['online']);
+assert_same('history payload defaults online to an empty list', [], chatHistoryPayload($store, 5)['online']);
 
 echo "# assertions: $assertions, failures: $failures\n";
 exit($failures === 0 ? 0 : 1);
