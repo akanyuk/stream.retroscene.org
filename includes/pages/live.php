@@ -149,6 +149,10 @@ include __DIR__.'/../header.php';
 <?php if ($const['chatEnabled']): ?>
                                 <div class="live-chat">
                                         <section id="chat-panel" class="chat-panel" aria-label="Live chat">
+                                                <div class="chat-head">
+                                                        <button id="chat-online-toggle" class="chat-online-toggle" type="button" aria-expanded="false" aria-controls="chat-online-list"><span id="chat-online-label">Online (0)</span></button>
+                                                </div>
+                                                <div id="chat-online-list" class="chat-online-list" aria-label="Online users" hidden></div>
                                                 <div id="chat-messages" class="chat-messages" aria-live="polite"></div>
                                                 <button id="chat-new" class="chat-new" type="button" hidden>0 new messages &darr;</button>
                                                 <div id="chat-status" class="chat-status" role="status"></div>

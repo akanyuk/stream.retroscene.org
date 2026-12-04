@@ -121,6 +121,30 @@ function chatSanitizeName(string $name): ?string {
 }
 
 /**
+ * Decodes the signed chat cookie into ['uid' => int, 'name' => string].
+ *
+ * Returns null for a missing, tampered or expired cookie.
+ */
+function chatSessionFromCookie(string $secret, int $now): ?array {
+        $value = isset($_COOKIE[CHAT_COOKIE]) && is_string($_COOKIE[CHAT_COOKIE])
+                ? $_COOKIE[CHAT_COOKIE]
+                : '';
+        if ($value === '') {
+                return null;
+        }
+        $session = chatCookieDecode($value, $secret, $now);
+        if ($session === null || !isset($session['uid'], $session['name'])) {
+                return null;
+        }
+        $uid = (int) $session['uid'];
+        $name = (string) $session['name'];
+        if ($uid <= 0 || $name === '') {
+                return null;
+        }
+        return array('uid' => $uid, 'name' => $name);
+}
+
+/**
  * Runs the rate check and distinguishes a denial from a storage failure.
  *
  * chatStoreRateAllowed reports both a denial and a failed lock/read/write as
@@ -163,7 +187,24 @@ case 'history':
         if ($data === false) {
                 chatRespond(503, array('error' => 'Chat storage is unavailable'));
         }
-        chatRespond(200, chatHistoryPayload($data, $afterId));
+        $session = chatSessionFromCookie($ssoSecret, $now);
+        $meUid = $session !== null ? (int) $session['uid'] : 0;
+        $online = array();
+        foreach (chatStorePresenceRead($dir, $now) as $uid => $row) {
+                $online[] = array(
+                        'name' => $row['name'],
+                        'me' => $uid === $meUid,
+                        'since' => $row['since'],
+                        'last_post' => $row['last_post'],
+                );
+        }
+        usort($online, function (array $a, array $b): int {
+                if ($a['me'] !== $b['me']) {
+                        return $a['me'] ? -1 : 1;
+                }
+                return strcasecmp($a['name'], $b['name']);
+        });
+        chatRespond(200, chatHistoryPayload($data, $afterId, $online));
         break;
 
 case 'auth':
@@ -203,14 +244,24 @@ case 'auth':
         chatRespond(200, array('user' => array('id' => $uid, 'name' => $name)));
         break;
 
+case 'presence':
+        chatRequirePost();
+        chatRequireSameOrigin();
+        $session = chatSessionFromCookie($ssoSecret, $now);
+        if ($session === null) {
+                chatRespond(401, array('error' => 'Not authenticated'));
+        }
+        if (!chatStorePresenceTouch($dir, (int) $session['uid'], (string) $session['name'], $now)) {
+                chatRespond(503, array('error' => 'Chat storage is unavailable'));
+        }
+        http_response_code(204);
+        exit;
+
 case 'post':
         chatRequirePost();
         chatRequireSameOrigin();
-        $cookieValue = isset($_COOKIE[CHAT_COOKIE]) ? $_COOKIE[CHAT_COOKIE] : '';
-        $session = (is_string($cookieValue) && $cookieValue !== '')
-                ? chatCookieDecode($cookieValue, $ssoSecret, $now)
-                : null;
-        if ($session === null || !isset($session['uid'], $session['name'])) {
+        $session = chatSessionFromCookie($ssoSecret, $now);
+        if ($session === null) {
                 chatRespond(401, array('error' => 'Not authenticated'));
         }
         $uid = (int) $session['uid'];
@@ -246,6 +297,8 @@ case 'post':
         if ($entry === false) {
                 chatRespond(503, array('error' => 'Chat storage is unavailable'));
         }
+        // Posting proves presence; a failed presence write must not lose the message.
+        chatStorePresenceTouch($dir, $uid, $name, $now, $now, true);
         chatRespond(200, array('message' => $entry));
         break;
 
