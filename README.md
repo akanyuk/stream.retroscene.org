@@ -31,7 +31,7 @@ includes/                    PHP code above the docroot
   pages/recordings.php       301 redirect for old /recordings links
   chat_*.php, game_*.php     token, store and rules modules
 router.php                   dev router for php -S (outside the docroot)
-site-config.php              admin password + branding overrides (untracked)
+site-config.php              admin passwords, operator role + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
@@ -114,7 +114,7 @@ While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
-| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (direct link only) |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (+ owner-only Settings); the operator role gets read-only Branding and no Settings (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
 | `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
@@ -130,4 +130,4 @@ Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<n
 - Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`).
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, the operator toggle and the operator password: an operator signs in with that password and gets Recordings, Chat and Game moderation, a read-only Branding view, and no Settings.
