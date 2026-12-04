@@ -77,7 +77,15 @@ include __DIR__.'/../header.php';
                                                 <div id="offline-panel" class="offline-panel" hidden>
                                                         <div id="offline-intro">
                                                                 <div class="offline-card offline-card-stream">
-                                                                        <div class="offline-title">Stream is offline</div>
+                                                                        <div class="offline-title">
+                                                                                <span class="offline-icon-slot">
+                                                                                        <svg class="offline-icon" xmlns="http://www.w3.org/2000/svg" width="16" height="16" fill="currentColor" viewBox="0 0 16 16" aria-hidden="true" focusable="false">
+                                                                                                <path d="M3.05 3.05a7 7 0 0 0 0 9.9.5.5 0 0 1-.707.707 8 8 0 0 1 0-11.314.5.5 0 0 1 .707.707m2.122 2.122a4 4 0 0 0 0 5.656.5.5 0 1 1-.708.708 5 5 0 0 1 0-7.072.5.5 0 0 1 .708.708m5.656-.708a.5.5 0 0 1 .708 0 5 5 0 0 1 0 7.072.5.5 0 1 1-.708-.708 4 4 0 0 0 0-5.656.5.5 0 0 1 0-.708m2.122-2.12a.5.5 0 0 1 .707 0 8 8 0 0 1 0 11.313.5.5 0 0 1-.707-.707 7 7 0 0 0 0-9.9.5.5 0 0 1 0-.707zM10 8a2 2 0 1 1-4 0 2 2 0 0 1 4 0"/>
+                                                                                                <path d="M1.9 1.9 14.1 14.1" fill="none" stroke="#ff6b6b" stroke-width="1.6" stroke-linecap="round"/>
+                                                                                        </svg>
+                                                                                </span>
+                                                                                <span>Stream is offline</span>
+                                                                        </div>
 <?php if (!empty($files)): $latest = $files[0]; ?>
                                                                         <a id="offline-recording" class="offline-recording-link" href="/rec/<?php echo htmlspecialchars(rawurlencode($latest), ENT_QUOTES, 'UTF-8')?>" download="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-file="<?php echo htmlspecialchars($latest, ENT_QUOTES, 'UTF-8')?>" data-title="<?php echo htmlspecialchars(formatName($latest), ENT_QUOTES, 'UTF-8')?>">Watch latest recording</a>
 <?php endif; ?>
