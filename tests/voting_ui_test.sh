@@ -232,16 +232,25 @@ ok '1280x720 renders the full card'
 # --- Opening an offcanvas hides the popup immediately -----------------------
 # A same-origin iframe harness lets the page itself open the panel through
 # Bootstrap, so the --dump-dom run can observe the state right after the
-# show.bs.offcanvas event (Bootstrap fires it before adding .show).
+# show.bs.offcanvas event (Bootstrap fires it before adding .show), after the
+# transition, and while switching from Voting to Recordings.
 cat >"$HARNESS_FILE" <<'HTML'
 <!doctype html>
 <html lang="en">
 <head><meta charset="utf-8"><title>Voting panel harness</title></head>
-<body data-popup-before="unknown" data-popup-after="unknown">
+<body data-popup-before="unknown" data-popup-after-open="unknown"
+      data-popup-after-transition="unknown" data-popup-switch-immediate="unknown"
+      data-popup-switch-settled="unknown" data-voting-open="unknown"
+      data-voting-after-switch="unknown" data-recordings-open="unknown">
 <iframe id="voting-frame" src="/" width="1280" height="720"></iframe>
 <script>
 (function () {
   var frame = document.getElementById('voting-frame');
+
+  function state(popup) {
+    return popup.hidden ? 'hidden' : 'visible';
+  }
+
   frame.addEventListener('load', function () {
     window.setTimeout(function () {
       try {
@@ -249,19 +258,53 @@ cat >"$HARNESS_FILE" <<'HTML'
         var win = frame.contentWindow;
         var popup = doc.getElementById('voting-popup');
         var panel = doc.getElementById('votingPanel');
-        if (!popup || !panel || !win.bootstrap) {
+        var recordings = doc.getElementById('recordingsPanel');
+        if (!popup || !panel || !recordings || !win.bootstrap) {
           document.body.setAttribute('data-popup-before', 'missing');
           return;
         }
-        document.body.setAttribute(
-          'data-popup-before', popup.hidden ? 'hidden' : 'visible'
-        );
+        document.body.setAttribute('data-popup-before', state(popup));
         win.bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+
         window.setTimeout(function () {
           document.body.setAttribute(
-            'data-popup-after', popup.hidden ? 'hidden' : 'visible'
+            'data-popup-after-open', state(popup)
           );
         }, 100);
+
+        window.setTimeout(function () {
+          document.body.setAttribute(
+            'data-popup-after-transition', state(popup)
+          );
+          document.body.setAttribute(
+            'data-voting-open',
+            panel.classList.contains('show') ? 'yes' : 'no'
+          );
+
+          // Switch panels while Voting is open: the old panel hides and the
+          // new one shows, so the popup must stay hidden throughout.
+          win.bootstrap.Offcanvas.getOrCreateInstance(recordings).show();
+
+          window.setTimeout(function () {
+            document.body.setAttribute(
+              'data-popup-switch-immediate', state(popup)
+            );
+          }, 100);
+
+          window.setTimeout(function () {
+            document.body.setAttribute(
+              'data-popup-switch-settled', state(popup)
+            );
+            document.body.setAttribute(
+              'data-recordings-open',
+              recordings.classList.contains('show') ? 'yes' : 'no'
+            );
+            document.body.setAttribute(
+              'data-voting-after-switch',
+              panel.classList.contains('show') ? 'open' : 'closed'
+            );
+          }, 600);
+        }, 600);
       } catch (error) {
         document.body.setAttribute('data-popup-before', 'error');
       }
@@ -272,13 +315,25 @@ cat >"$HARNESS_FILE" <<'HTML'
 </body>
 </html>
 HTML
-run_url "$BASE/$(basename "$HARNESS_FILE")" 6000 "1280,720" \
+run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "1280,720" \
     "$TMP/dom-panel.html" panel
 grep -q 'data-popup-before="visible"' "$TMP/dom-panel.html" \
     || fail 'the popup was not visible before the offcanvas opened'
-grep -q 'data-popup-after="hidden"' "$TMP/dom-panel.html" \
-    || fail 'the popup stayed visible when the offcanvas opened'
-ok 'opening the offcanvas hides the popup immediately'
+grep -q 'data-popup-after-open="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup stayed visible right after the offcanvas opened'
+grep -q 'data-popup-after-transition="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup reappeared after the offcanvas transition'
+grep -q 'data-voting-open="yes"' "$TMP/dom-panel.html" \
+    || fail 'the voting panel did not finish opening'
+grep -q 'data-popup-switch-immediate="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup reappeared during the Voting/Recordings switch'
+grep -q 'data-popup-switch-settled="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup reappeared after the Voting/Recordings switch'
+grep -q 'data-recordings-open="yes"' "$TMP/dom-panel.html" \
+    || fail 'the recordings panel did not open during the switch'
+grep -q 'data-voting-after-switch="closed"' "$TMP/dom-panel.html" \
+    || fail 'the voting panel stayed open during the switch'
+ok 'the popup stays hidden while an offcanvas opens, settles and switches'
 
 # --- Scenario 2: announcement priority and 5 s auto-hide --------------------
 

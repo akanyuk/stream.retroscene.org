@@ -102,7 +102,9 @@
   // --- Visibility ----------------------------------------------------------
 
   function anyOffcanvasOpen() {
-    return !!document.querySelector('.offcanvas.show');
+    // Bootstrap adds .showing synchronously and .show only after the
+    // transition, so both count as open while the panel is visible.
+    return !!document.querySelector('.offcanvas.show, .offcanvas.showing');
   }
 
   function canShowPopup() {
@@ -727,6 +729,22 @@
     hidePanel(panel);
   }
 
+  /**
+   * Hides the popup for an opening or fully shown offcanvas.
+   *
+   * Bootstrap dispatches show.bs.offcanvas before adding .showing/.show, so
+   * renderPopup() cannot see the open panel yet. An announcement already on
+   * screen counts as seen; a new one that arrives while the panel is open
+   * still gets its turn after the panel closes.
+   */
+  function suspendPopupForPanel() {
+    if (announcementActive && announcementKey) {
+      seenAnnouncements[announcementKey] = true;
+    }
+    hidePopup();
+    cancelAnnouncement();
+  }
+
   // --- Event wiring --------------------------------------------------------
 
   document.addEventListener('show.bs.offcanvas', function (event) {
@@ -736,16 +754,11 @@
     } else if (target === recordingsPanel) {
       hidePanel(panel);
     }
-    // Bootstrap dispatches show.bs.offcanvas before adding .showing/.show, so
-    // renderPopup() cannot see the open panel yet. Hide directly and stop the
-    // announcement; an announcement already on screen counts as seen, while a
-    // new one that arrives while the panel is open still gets its turn after
-    // the panel closes.
-    if (announcementActive && announcementKey) {
-      seenAnnouncements[announcementKey] = true;
-    }
-    hidePopup();
-    cancelAnnouncement();
+    suspendPopupForPanel();
+  });
+
+  document.addEventListener('shown.bs.offcanvas', function () {
+    suspendPopupForPanel();
   });
 
   document.addEventListener('hidden.bs.offcanvas', function () {
