@@ -7,7 +7,7 @@ require __DIR__.'/../format.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
 const ADMIN_IDLE = 3600;
-const ADMIN_CONFIG = __DIR__.'/../../site-config.php';
+define('ADMIN_CONFIG', getenv('STREAM_ADMIN_CONFIG') ?: __DIR__.'/../../site-config.php');
 const ADMIN_REC_DIR = __DIR__.'/../../rec';
 
 header('Cache-Control: no-store, max-age=0');
@@ -83,7 +83,7 @@ function adminPageStart($title) {
 <?php
 }
 
-function adminPageEnd() {
+function adminPageEnd($defaultTab = 'branding') {
         ?>
 </div>
 <script>
@@ -144,7 +144,7 @@ function adminPageEnd() {
                 } catch (error) {}
         }
         if (!activate(initial, false)) {
-                activate('branding', false);
+                activate('<?php echo adminEsc($defaultTab)?>', false);
         }
 })();
 
@@ -239,8 +239,25 @@ function adminDestroySession() {
         session_destroy();
 }
 
+function adminOperatorFingerprint($password) {
+        return hash('sha256', (string) $password);
+}
+
+function adminForbidden($message = 'You do not have access to this action.') {
+        http_response_code(403);
+        adminPageStart('Forbidden');
+        echo '<h1 class="h4 mb-3">Forbidden</h1>';
+        echo '<p>'.adminEsc($message).'</p>';
+        adminPageEnd();
+        exit;
+}
+
 function adminAuthed() {
-        if (empty($_SESSION['admin'])) {
+        // Sessions created before roles existed belong to the owner.
+        if (empty($_SESSION['role']) && !empty($_SESSION['admin'])) {
+                $_SESSION['role'] = 'owner';
+        }
+        if (empty($_SESSION['role'])) {
                 return false;
         }
         $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : 0;
@@ -249,8 +266,30 @@ function adminAuthed() {
                 adminFlash('warning', 'Session expired. Please log in again.');
                 return false;
         }
+        $role = $_SESSION['role'];
+        if ($role === 'operator') {
+                $current = adminLoadConfig();
+                $password = (is_array($current) && isset($current['operatorPassword']) && is_string($current['operatorPassword']))
+                        ? $current['operatorPassword']
+                        : '';
+                $fingerprint = isset($_SESSION['operator_fingerprint']) ? $_SESSION['operator_fingerprint'] : '';
+                if (
+                        !is_array($current) ||
+                        empty($current['operatorEnabled']) ||
+                        $password === '' ||
+                        !is_string($fingerprint) ||
+                        !hash_equals(adminOperatorFingerprint($password), $fingerprint)
+                ) {
+                        $_SESSION = array();
+                        adminFlash('warning', 'Operator access is no longer available.');
+                        return false;
+                }
+        } elseif ($role !== 'owner') {
+                $_SESSION = array();
+                return false;
+        }
         $_SESSION['last_activity'] = time();
-        return true;
+        return $role;
 }
 
 function adminCsrf() {
@@ -394,13 +433,28 @@ if ($requestMethod === 'POST') {
 
         if ($action === 'login') {
                 $password = isset($_POST['password']) ? (string) $_POST['password'] : '';
+                $role = null;
                 if (hash_equals($config['password'], $password)) {
+                        $role = 'owner';
+                } elseif (
+                        !empty($config['operatorEnabled']) &&
+                        isset($config['operatorPassword']) &&
+                        is_string($config['operatorPassword']) &&
+                        $config['operatorPassword'] !== '' &&
+                        hash_equals($config['operatorPassword'], $password)
+                ) {
+                        $role = 'operator';
+                }
+                if ($role !== null) {
                         session_regenerate_id(true);
                         $_SESSION = array(
-                                'admin' => true,
+                                'role' => $role,
                                 'last_activity' => time(),
                                 'csrf' => bin2hex(random_bytes(32)),
                         );
+                        if ($role === 'operator') {
+                                $_SESSION['operator_fingerprint'] = adminOperatorFingerprint($config['operatorPassword']);
+                        }
                         adminRedirect();
                 }
                 sleep(1);
@@ -408,18 +462,19 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
-        if (!adminAuthed()) {
-                http_response_code(403);
-                adminPageStart('Forbidden');
-                echo '<h1 class="h4 mb-3">Forbidden</h1>';
-                echo '<p>Please log in again.</p>';
-                adminPageEnd();
-                exit;
+        $role = adminAuthed();
+        if (!$role) {
+                adminForbidden('Please log in again.');
         }
 
         if ($action === 'logout') {
                 adminDestroySession();
                 adminRedirect('/');
+        }
+
+        $ownerActions = array('save', 'chat_toggle', 'operator_toggle', 'operator_password');
+        if ($role !== 'owner' && in_array($action, $ownerActions, true)) {
+                adminForbidden();
         }
 
         if ($action === 'save') {
@@ -520,6 +575,37 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'operator_toggle') {
+                $updated = $config;
+                $updated['operatorEnabled'] = empty($config['operatorEnabled']);
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', !empty($updated['operatorEnabled']) ? 'Operator enabled.' : 'Operator disabled.');
+                adminRedirect();
+        }
+
+        if ($action === 'operator_password') {
+                $newPassword = isset($_POST['operatorPassword']) ? (string) $_POST['operatorPassword'] : '';
+                if ($newPassword === '') {
+                        adminFlash('info', 'Operator password unchanged.');
+                        adminRedirect();
+                }
+                if (trim($newPassword) === '') {
+                        adminFlash('danger', 'The operator password cannot be only whitespace.');
+                        adminRedirect();
+                }
+                $updated = $config;
+                $updated['operatorPassword'] = $newPassword;
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', 'Operator password saved.');
+                adminRedirect();
+        }
+
         if ($action === 'chat_delete') {
                 $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
                 if ($id <= 0) {
@@ -606,11 +692,12 @@ if ($requestMethod === 'POST') {
         adminRedirect();
 }
 
-$authed = adminAuthed();
+$role = adminAuthed();
+$isOwner = $role === 'owner';
 $flash = adminTakeFlash();
 $csrf = adminCsrf();
 
-if (!$authed) {
+if (!$role) {
         adminPageStart('Admin login');
         echo '<h1 class="h4 mb-4">Stream admin</h1>';
         adminRenderFlash($flash);
@@ -664,9 +751,13 @@ adminPageStart('Stream admin');
         <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
         <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
         <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
+<?php if ($isOwner): ?>
+        <button type="button" class="admin-tab" id="admin-tab-settings" data-admin-tab="settings" role="tab" aria-controls="admin-panel-settings" aria-selected="false">Settings</button>
+<?php endif; ?>
 </div>
 <section id="admin-panel-branding" class="admin-panel" data-admin-panel="branding" role="tabpanel" aria-labelledby="admin-tab-branding">
         <h2 class="h5 mb-3">Branding</h2>
+<?php if ($isOwner): ?>
         <form method="post" action="/admin" class="admin-card">
                 <input type="hidden" name="action" value="save">
                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
@@ -696,6 +787,34 @@ adminPageStart('Stream admin');
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
+<?php else: ?>
+        <div class="admin-card">
+                <div class="mb-3">
+                        <label class="form-label" for="titlePrefix">Title prefix</label>
+                        <input class="form-control" type="text" id="titlePrefix" value="<?php echo adminEsc($config['titlePrefix'])?>" readonly>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="header">Header (HTML allowed)</label>
+                        <textarea class="form-control" id="header" rows="4" readonly><?php echo adminEsc($config['header'])?></textarea>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="icon">Icon</label>
+                        <input class="form-control" type="text" id="icon" placeholder="https://example.org/icon.png" value="<?php echo adminEsc(isset($config['icon']) ? $config['icon'] : '')?>" readonly>
+                        <div class="form-text">Image URL or root-relative path; shown 32 px high, proportionally, before the header.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="iconLink">Icon link</label>
+                        <input class="form-control" type="text" id="iconLink" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>" readonly>
+                        <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="gameTitle">Game title</label>
+                        <input class="form-control" type="text" id="gameTitle" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>" readonly>
+                        <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
+                </div>
+                <p class="form-text mb-0">Read-only: only the owner can change branding.</p>
+        </div>
+<?php endif; ?>
 </section>
 <section id="admin-panel-recordings" class="admin-panel" data-admin-panel="recordings" role="tabpanel" aria-labelledby="admin-tab-recordings" hidden>
         <h2 class="h5 mb-3">Recordings</h2>
@@ -742,19 +861,16 @@ adminPageStart('Stream admin');
 </section>
 <section id="admin-panel-chat" class="admin-panel" data-admin-panel="chat" role="tabpanel" aria-labelledby="admin-tab-chat" hidden>
         <h2 class="h5 mb-3">Chat</h2>
+<?php if ($isOwner): ?>
 <?php if (!$chatConfigured): ?>
         <div class="alert alert-warning" role="alert">
                 Set <code>chatSsoSecret</code> in <code>site-config.php</code>. The chat stays off on the live page until it is set.
         </div>
 <?php endif; ?>
-        <div class="admin-card mb-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+        <div class="admin-card mb-3">
                 <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
-                <form method="post" action="/admin" class="m-0">
-                        <input type="hidden" name="action" value="chat_toggle">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
-                </form>
         </div>
+<?php endif; ?>
 <?php if ($chatBroken): ?>
         <p class="text-danger">Could not read the chat log. Check the permissions of <code>var/chat</code>.</p>
 <?php elseif (empty($chatMessages)): ?>
@@ -898,5 +1014,87 @@ adminPageStart('Stream admin');
         <h3 class="h6 mt-4 mb-2">Audit</h3>
         <pre class="small mb-0"><?php echo adminEsc(implode("\n", $gameAudit), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 </section>
+<?php if ($isOwner): ?>
+<section id="admin-panel-settings" class="admin-panel" data-admin-panel="settings" role="tabpanel" aria-labelledby="admin-tab-settings" hidden>
+        <h2 class="h5 mb-3">Settings</h2>
+        <div class="admin-card mb-3">
+                <h3 class="h6">Chat</h3>
+                <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
+                <form method="post" action="/admin" class="mt-3">
+                        <input type="hidden" name="action" value="chat_toggle">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
+                </form>
+        </div>
+        <div class="admin-card mb-3">
+                <h3 class="h6">Operator</h3>
+                <p class="mb-0">Operator access is <strong><?php echo !empty($config['operatorEnabled']) ? 'enabled' : 'disabled'?></strong>. Password is <strong><?php echo (isset($config['operatorPassword']) && is_string($config['operatorPassword']) && $config['operatorPassword'] !== '') ? 'set' : 'not set'?></strong>.</p>
+                <form method="post" action="/admin" class="mt-3">
+                        <input type="hidden" name="action" value="operator_toggle">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm <?php echo !empty($config['operatorEnabled']) ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo !empty($config['operatorEnabled']) ? 'Disable operator' : 'Enable operator'?></button>
+                </form>
+        </div>
+        <div class="admin-card">
+                <h3 class="h6">Operator password</h3>
+                <label class="form-label" for="operator-current-password">Current password</label>
+                <div class="d-flex flex-wrap gap-2">
+                        <input class="form-control" type="password" id="operator-current-password" value="<?php echo adminEsc(isset($config['operatorPassword']) ? $config['operatorPassword'] : '')?>" readonly autocomplete="off">
+                        <button class="btn btn-sm btn-outline-light" type="button" id="operator-password-show">Show</button>
+                        <button class="btn btn-sm btn-outline-light" type="button" id="operator-password-copy">Copy</button>
+                </div>
+                <div class="form-text">Copy works while the value is masked.</div>
+                <form method="post" action="/admin" class="mt-3">
+                        <input type="hidden" name="action" value="operator_password">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <label class="form-label" for="operatorPassword">New operator password</label>
+                        <input class="form-control" type="password" id="operatorPassword" name="operatorPassword" autocomplete="new-password">
+                        <div class="form-text">Leave empty to keep the current password. Any non-empty string is accepted.</div>
+                        <button class="btn btn-primary mt-3" type="submit">Save password</button>
+                </form>
+        </div>
+<script>
+(function () {
+        var input = document.getElementById('operator-current-password');
+        if (!input) {
+                return;
+        }
+        var show = document.getElementById('operator-password-show');
+        var copy = document.getElementById('operator-password-copy');
+        if (show) {
+                show.addEventListener('click', function () {
+                        var masked = input.getAttribute('type') === 'password';
+                        input.setAttribute('type', masked ? 'text' : 'password');
+                        show.textContent = masked ? 'Hide' : 'Show';
+                });
+        }
+        if (copy) {
+                copy.addEventListener('click', function () {
+                        function done() {
+                                copy.textContent = 'Copied';
+                                setTimeout(function () { copy.textContent = 'Copy'; }, 1200);
+                        }
+                        function fallback() {
+                                var masked = input.getAttribute('type') === 'password';
+                                input.setAttribute('type', 'text');
+                                input.focus();
+                                input.select();
+                                try {
+                                        document.execCommand('copy');
+                                        done();
+                                } catch (error) {}
+                                input.setAttribute('type', masked ? 'password' : 'text');
+                        }
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(input.value).then(done, fallback);
+                        } else {
+                                fallback();
+                        }
+                });
+        }
+})();
+</script>
+</section>
+<?php endif; ?>
 <?php
-adminPageEnd();
+adminPageEnd($isOwner ? 'branding' : 'recordings');

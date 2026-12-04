@@ -16,4 +16,8 @@ return array(
         'gameDayTimezone' => 'Europe/Moscow',
         'chatEnabled' => false,
         'chatSsoSecret' => '',
+        // Partial admin role: Recordings, Chat and Game, with read-only Branding.
+        // The owner sets the password and enables the role in /admin → Settings.
+        'operatorEnabled' => false,
+        'operatorPassword' => '',
 );
