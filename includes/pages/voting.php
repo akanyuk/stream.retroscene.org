@@ -92,8 +92,10 @@ function votingPostEvents(string $url, string $body, string $secret): ?array {
         return null;
     }
     $status = 0;
-    if (isset($http_response_header) && is_array($http_response_header)) {
-        foreach ($http_response_header as $line) {
+    // PHP 8.5 deprecates the locally scoped $http_response_header variable.
+    $responseHeaders = http_get_last_response_headers();
+    if (is_array($responseHeaders)) {
+        foreach ($responseHeaders as $line) {
             if (preg_match('#^HTTP/\S+\s+(\d{3})\b#', (string) $line, $match) === 1) {
                 $status = (int) $match[1];
             }
