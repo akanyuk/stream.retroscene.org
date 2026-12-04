@@ -127,10 +127,28 @@ if ($action === 'state') {
     exit;
 }
 if ($action === 'myVotes') {
+    // A missing uid would mean the stream forgot to forward the session.
+    $uid = isset($payload['uid']) && is_int($payload['uid']) ? $payload['uid'] : 0;
+    if ($uid <= 0) {
+        http_response_code(400);
+        echo '{"errors":{"general":"Invalid user"}}';
+        exit;
+    }
+    // Distinct users must get distinct maps; a shared map would hide a leak.
+    if ($uid === 9) {
+        echo '{"ok":true,"voted":{"2":9}}';
+        exit;
+    }
     echo '{"ok":true,"voted":{"1":7}}';
     exit;
 }
 if ($action === 'vote') {
+    $uid = isset($payload['uid']) && is_int($payload['uid']) ? $payload['uid'] : 0;
+    if ($uid <= 0) {
+        http_response_code(400);
+        echo '{"errors":{"general":"Invalid user"}}';
+        exit;
+    }
     $workID = isset($payload['workID']) ? (int) $payload['workID'] : 0;
     $vote = isset($payload['vote']) ? (int) $payload['vote'] : -1;
     if ($workID !== 1) {
@@ -188,9 +206,24 @@ COOKIE="$(ROOT="$ROOT" SECRET="$SECRET" php -r '
 ')"
 [ -n "$COOKIE" ] || fail "could not build a chat cookie"
 
+COOKIE2="$(ROOT="$ROOT" SECRET="$SECRET" php -r '
+    require getenv("ROOT") . "/includes/chat_token.php";
+    echo chatCookieEncode(
+        array("uid" => 9, "name" => "Second Pilot", "exp" => time() + 3600),
+        getenv("SECRET")
+    );
+')"
+[ -n "$COOKIE2" ] || fail "could not build a second chat cookie"
+
 # --- Public state ------------------------------------------------------------
 
 STATE="$(curl -fsS -D "$TMP/state-headers" "$BASE/api/voting")"
+
+# Keep the two GETs back-to-back so the TTL window is just two local curls;
+# the counter is read before any further processing can widen it.
+SECOND="$(curl -fsS "$BASE/api/voting")"
+test "$(cat "$TMP/stub-count")" = "1" || fail "state was fetched more than once"
+
 grep -qi '^Cache-Control: no-store' "$TMP/state-headers" || fail "state is not no-store"
 grep -qi '^Vary: Cookie' "$TMP/state-headers" || fail "state does not vary on Cookie"
 printf '%s' "$STATE" | grep -q '"enabled":true' || fail "state is not enabled"
@@ -201,12 +234,9 @@ printf '%s' "$STATE" | grep -q '"user":null' || fail "guest state has a user"
 if printf '%s' "$STATE" | grep -q '"voted"'; then
     fail "public state leaks voted"
 fi
+printf '%s' "$SECOND" | grep -q '"open":true' || fail "cached state is not open"
 ok "GET state returns the public state"
 
-# A request inside the 2 s TTL must be answered from the file cache.
-SECOND="$(curl -fsS "$BASE/api/voting")"
-printf '%s' "$SECOND" | grep -q '"open":true' || fail "cached state is not open"
-test "$(cat "$TMP/stub-count")" = "1" || fail "state was fetched more than once"
 ok "state is cached"
 
 # --- myVotes -----------------------------------------------------------------
@@ -218,6 +248,15 @@ MINE="$(curl -fsS "$BASE/api/voting?action=mine" -H "Cookie: stream_chat=$COOKIE
 printf '%s' "$MINE" | grep -q '"ok":true' || fail "mine is not ok"
 printf '%s' "$MINE" | grep -q '"voted":{"1":7}' || fail "mine has no voted map"
 ok "mine returns the viewer's votes"
+
+# A second session must get its own map, and both requests must forward uid.
+MINE2="$(curl -fsS "$BASE/api/voting?action=mine" -H "Cookie: stream_chat=$COOKIE2")"
+printf '%s' "$MINE2" | grep -q '"ok":true' || fail "second mine is not ok"
+printf '%s' "$MINE2" | grep -q '"voted":{"2":9}' || fail "second mine has the wrong map"
+test "$MINE" != "$MINE2" || fail "myVotes leaked across users"
+grep -Eq '"action":"myVotes"[^}]*"uid":7' "$TMP/stub-bodies.log" || fail "mine did not forward uid 7"
+grep -Eq '"action":"myVotes"[^}]*"uid":9' "$TMP/stub-bodies.log" || fail "mine did not forward uid 9"
+ok "myVotes is per user and forwards uid"
 
 # --- Votes -------------------------------------------------------------------
 
@@ -247,6 +286,7 @@ VOTE="$(curl -fsS -X POST "$BASE/api/voting?action=vote" \
 printf '%s' "$VOTE" | grep -q '"ok":true' || fail "vote is not ok"
 printf '%s' "$VOTE" | grep -q '"voted":{"1":7}' || fail "vote result has no map"
 grep -q '"action":"vote"' "$TMP/stub-bodies.log" || fail "stub saw no vote request"
+grep -Eq '"action":"vote"[^}]*"uid":7' "$TMP/stub-bodies.log" || fail "vote request did not forward uid"
 grep -q '"workID":1' "$TMP/stub-bodies.log" || fail "vote request has no workID"
 grep -q '"vote":7' "$TMP/stub-bodies.log" || fail "vote request has no vote"
 grep -q '"client_ip":"127.0.0.1"' "$TMP/stub-bodies.log" || fail "vote request has no client_ip"
@@ -271,9 +311,12 @@ ok "an unknown action is a 400"
 
 # --- Disabled kill switch ----------------------------------------------------
 
+DIS_COUNT_BEFORE="$(cat "$TMP/stub-count")"
 DIS_STATUS="$(curl -s -o "$TMP/disabled-body" -w '%{http_code}' "$DISABLED_BASE/api/voting")"
+DIS_COUNT_AFTER="$(cat "$TMP/stub-count")"
 test "$DIS_STATUS" = "503" || fail "disabled voting is not 503 (got $DIS_STATUS)"
 grep -q '"enabled":false' "$TMP/disabled-body" || fail "disabled voting has no enabled:false"
+test "$DIS_COUNT_AFTER" = "$DIS_COUNT_BEFORE" || fail "disabled voting called events"
 ok "votingEnabled=false answers 503 enabled:false"
 
 # Bash does not always run an EXIT trap when the script falls off the end.
