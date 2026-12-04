@@ -349,6 +349,8 @@ assert_same('disabled by alias', false, votingEffectiveEnabled(
     ['votingEnabled'=>true,'votingEventAlias'=>''], $const));
 assert_same('enabled by default', true, votingEffectiveEnabled(
     ['votingEventAlias'=>'demo'], $const));
+assert_same('bad alias', false, votingEffectiveEnabled(
+    ['votingEventAlias'=>'Demo!'], $const));
 ```
 
 - [ ] **Step 2: Run it and verify it fails**
@@ -358,7 +360,7 @@ Expected: FAIL because the helpers are undefined.
 
 - [ ] **Step 3: Implement the helpers**
 
-`votingCanonical` prefixes `"stream-live-voting\n"`. `votingSign` returns lowercase hex HMAC. `votingRequestBody` merges `action`, `alias`, `ts`, `uid` (only when `$uid > 0`), and `extra`, encodes with `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`, and returns `null` on failure. `votingEventsUrl` trims a trailing slash and appends `/api/stream/live-voting`. `votingStatePayload` accepts only an array with a boolean `open`, optional string `category`, optional `coming`/`end` `{title,description}` arrays, and a list of works with `id > 0`, string `title`, string `author` (default `''`), string `competitionTitle`, int `position`, string `screenshot` accepted only when empty or `http(s)://`, and a list `options` of integers/strings; malformed payloads return `null`. `votingVotesPayload` maps numeric keys to int values and returns `null` on non-array input. `votingEffectiveEnabled` returns true only when the raw toggle is not false, the alias is non-empty, and `$const['chatEnabled']` is true.
+`votingCanonical` prefixes `"stream-live-voting\n"`. `votingSign` returns lowercase hex HMAC. `votingRequestBody` merges `action`, `alias`, `ts`, `uid` (only when `$uid > 0`), and `extra`, encodes with `JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE`, and returns `null` on failure. `votingEventsUrl` trims a trailing slash and appends `/api/stream/live-voting`. `votingStatePayload` accepts only an array with a boolean `open`, optional string `category`, optional `coming`/`end` `{title,description}` arrays, and a list of works with `id > 0`, string `title`, string `author` (default `''`), string `competitionTitle`, int `position`, string `screenshot` accepted only when empty or `http(s)://`, and a list `options` of integers/strings; malformed payloads return `null`. `votingVotesPayload` maps numeric keys to int values and returns `null` on non-array input. `votingEffectiveEnabled` returns true only when the raw toggle is not false, the alias matches `/^[a-z0-9_-]{1,32}$/`, and `$const['chatEnabled']` is true.
 
 - [ ] **Step 4: Run it and verify it passes**
 
@@ -419,7 +421,7 @@ Expected: FAIL because the functions are undefined.
 
 - [ ] **Step 3: Implement the store**
 
-Create `$dir` with `@mkdir($dir, 0775, true)`. Read `$dir.'/state.json'`, decode, require string `alias`, int `fetched_at`, array `state`. Write to a temporary file in `$dir`, `fflush`, `rename` over `state.json`; use an exclusive `flock` on `$dir.'/voting.lock'` around the fetch-and-write path and re-read after acquiring the lock. Fresh when `alias` matches and `now - fetched_at <= $ttl`; otherwise fetch. A successful fetch writes and returns `stale=false`; a failed fetch returns the previous state with `stale=true` while `now - fetched_at <= $grace`, else `null`.
+Create `$dir` with `@mkdir($dir, 0775, true)`. Read `$dir.'/state.json'`, decode, require string `alias`, int `fetched_at`, array `state`. Write to a temporary file in `$dir`, `fflush`, `rename` over `state.json`; use an exclusive `flock` on `$dir.'/voting.lock'` around the fetch-and-write path and re-read after acquiring the lock. Fresh when `alias` matches and `now - fetched_at <= $ttl`; otherwise fetch. A successful fetch writes and returns `stale=false`; a failed fetch returns the previous state with `stale=true` while the alias still matches and `now - fetched_at <= $grace`, else `null` (never serve another event's cached state).
 
 - [ ] **Step 4: Run it and verify it passes**
 
@@ -677,7 +679,7 @@ Expected: FAIL because `voting.js` does not render anything.
 
 - [ ] **Step 3: Implement the client**
 
-Poll `stateUrl` every 5 s (immediate first call; pause while `document.hidden`; immediate on `visibilitychange`). On response: set `user`, `state`, `stale`; show/hide `#nav-voting` based on `open`; render the offcanvas list; if `user` appears or changes, fetch `?action=mine`; render the popup.
+Poll `stateUrl` every 5 s (immediate first call; pause while `document.hidden`; immediate on `visibilitychange`). On response: set `user`, `state`, `stale`; show/hide `#nav-voting` based on `open` and hide/close the offcanvas when `open` becomes false; render the offcanvas list; if `user` appears or changes, fetch `?action=mine`; render the popup.
 
 Popup visibility requires `state.open`, `window.streamIsOnline === true`, `document.body.dataset.viewing !== 'recording'`, `#offline-panel.hidden`, no `.offcanvas.show`, and not `document.fullscreenElement`. The work is `state.works[0]`; the announcement is `state.coming || state.end`. Render title/author/scale with `textContent`; accept screenshot URLs only when `http(s)://`. Work close sets `dismissedWork = work.id`; the card returns when the id changes. Announcement: key = type + title + description; show for 5 s, pause on `mouseenter`/`focusin`, resume on `mouseleave`/`focusout`, pause while hidden; after showing once, mark the key seen. When an announcement is active it takes priority; after it hides, the work card appears. If any offcanvas is open, hide the popup and do not start the announcement timer.
 
