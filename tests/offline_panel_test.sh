@@ -13,6 +13,8 @@ for _ in $(seq 1 100); do curl -fsS "$BASE/" >/dev/null 2>&1 && break; sleep 0.0
 curl -fsS "$BASE/" | grep -q 'id="offline-play"'
 curl -fsS "$BASE/" | grep -q 'id="offline-game-frame"'
 curl -fsS "$BASE/" | grep -q 'id="offline-game-close"'
+curl -fsS "$BASE/" | grep -q 'offline-game-close-mark'
+curl -fsS "$BASE/" | grep -q 'offline-game-close-label'
 curl -fsS "$BASE/" | grep -q 'id="offline-live"'
 curl -fsS "$BASE/" | grep -q 'id="offline-user"'
 PAGE="$(curl -fsS "$BASE/")"

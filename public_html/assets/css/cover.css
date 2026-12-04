@@ -367,6 +367,9 @@ main.inner.cover {
   top: .5rem;
   right: .5rem;
   z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  gap: .35rem;
   padding: .2rem .65rem;
   font-size: .85rem;
   color: #fff;
@@ -374,6 +377,11 @@ main.inner.cover {
   border: 1px solid rgba(255, 255, 255, .35);
   border-radius: 3px;
   cursor: pointer;
+}
+
+.offline-game-close-mark {
+  font-size: 1.05rem;
+  line-height: 1;
 }
 
 .offline-live {
@@ -1293,6 +1301,23 @@ main.inner.cover {
 
   .offline-game-title {
     font-size: .95rem;
+  }
+
+  /* On a phone the game close control is just a round cross. */
+  #offline-game-close {
+    width: 1.9rem;
+    height: 1.9rem;
+    padding: 0;
+    justify-content: center;
+    border-radius: 50%;
+  }
+
+  .offline-game-close-label {
+    display: none;
+  }
+
+  .offline-game-close-mark {
+    font-size: 1.25rem;
   }
 
   .offline-user {

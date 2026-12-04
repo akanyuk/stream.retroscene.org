@@ -152,7 +152,7 @@ include __DIR__.'/../header.php';
                                                                 </div>
                                                         </div>
                                                         <div id="offline-game" hidden>
-                                                                <button id="offline-game-close" type="button">× Close game</button>
+                                                                <button id="offline-game-close" type="button" aria-label="Close game"><span class="offline-game-close-mark" aria-hidden="true">×</span><span class="offline-game-close-label">Close game</span></button>
                                                                 <iframe id="offline-game-frame" data-src="/game/" title="<?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?>"></iframe>
                                                         </div>
                                                 </div>
