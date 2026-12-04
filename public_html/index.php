@@ -19,6 +19,7 @@ $routes = array(
         'api/chat' => 'chat',
         'api/stats' => 'stats',
         'api/game' => 'game_api',
+        'api/voting' => 'voting',
         'recordings' => 'recordings',
 );
 

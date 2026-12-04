@@ -34,7 +34,7 @@ expect_status 200 GET '/api/stats'
 expect_status 200 GET '/api/game?action=boards'
 expect_status 403 POST '/api/game?action=start'
 
-for path in '/admin' '/api/chat?action=history'; do
+for path in '/admin' '/api/chat?action=history' '/api/voting'; do
         got="$(status "$BASE$path")"
         if [ "$got" = "404" ]; then
                 echo "not ok - $path is not routed"
