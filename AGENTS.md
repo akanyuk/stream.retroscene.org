@@ -18,14 +18,17 @@ There is no framework, database, or asset build. Frontend dependencies (Bootstra
 Browser
   └─ nginx :80 (published as ${STREAM_PORT:-80})
        ├─ any dynamic path ──fastcgi──> php:9000 (PHP 8.5-FPM) → public_html/index.php (router)
-       │     ├─ / ──> includes/pages/live.php ──> includes/header.php + /assets/js/chat.js + /assets/js/live.js
+       │     ├─ / ──> includes/pages/live.php ──> includes/header.php + /assets/js/chat.js + /assets/js/live.js + /assets/js/voting.js
        │     │    ├─ scandir ../rec/ ──> recordings offcanvas
        │     │    ├─ fetch /api/stats every 10 s
-       │     │    └─ chat: fetch /api/chat?action=history every 3 s
+       │     │    ├─ chat: fetch /api/chat?action=history every 3 s
+       │     │    └─ voting: fetch /api/voting every 5 s (popup, nav, offcanvas)
        │     ├─ /recordings ── 301 ──> / or /?file=<name>
-       │     ├─ /admin ──> includes/pages/admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat and game moderation
+       │     ├─ /admin ──> includes/pages/admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat, game and voting moderation
        │     ├─ /api/chat ──> includes/pages/chat.php ──> includes/chat_token.php + includes/chat_store.php ──> ../var/chat/
-       │     └─ /api/game ──> includes/pages/game_api.php ──> includes/game_http.php + game_token.php + game_store.php ──> ../var/game/
+       │     ├─ /api/game ──> includes/pages/game_api.php ──> includes/game_http.php + game_token.php + game_store.php ──> ../var/game/
+       │     └─ /api/voting ──> includes/pages/voting.php ──> includes/voting_http.php + voting_store.php ──> ../var/voting/
+       │          └─ signed POST /api/stream/live-voting ──> events.retroscene.org
        ├─ /rec/<file> ── static files from rec/ above the docroot
        ├─ /record/* ── 404 (manual rotation is local-only)
        ├─ /hls/main.m3u8, /hls/*.ts ── hls-data volume
@@ -112,6 +115,35 @@ Config keys (from `site-config.php` through `const.php`):
 - Any submission that improves TODAY or ALL TIME appends one chat message with `system: true`, author `<gameTitle>`, and a `🏆 …` trophy text (`gameAnnouncementText()`; the player name is cut to 24 characters). The announcement accent is `gold` when an improved board is #1 and `silver` otherwise (`gameAnnouncementTone()`). A lost announcement never loses the saved score; tests set `GAME_SKIP_ANNOUNCE=1`.
 - Rejected submissions are appended to `var/game/audit.log` (reason, IP, uid — never secrets or user text). Admin moderation is the Game tab of `/admin`: it lists both boards, deletes one row per uid, clears a board, and shows the latest 50 audit lines. `gameTitle` is edited in the Branding tab.
 
+### Voting
+
+Live voting on `/` mirrors the open voting of the events site: the nav `Voting` item opens a right offcanvas listing every open position (service categories included), while a popup over the top-centre of the video offers the first open work with its vote buttons. The events site owns events, works and votes; the stream caches only the public state and forwards signed viewer actions. The whole feature is off unless `chatEnabled` is true and a valid `votingEventAlias` is configured.
+
+| Method / URL | Purpose |
+|---|---|
+| `GET /api/voting` | public cached state: `enabled`, `open`, `stale`, `user` (name or null) and `state` (`open`, `category`, `coming`, `end`, `works`) |
+| `GET /api/voting?action=mine` | the signed-in viewer’s votes as `{ok: true, voted: {workID: value}}`; `401` for a guest |
+| `POST /api/voting?action=vote` | set or clear one vote `{workID, vote}`; `vote: 0` clears the same-value vote |
+| `POST <chatEventsUrl>/api/stream/live-voting` | events side (server-to-server): signed `state`, `myVotes` and `vote` calls |
+
+Config keys (from `site-config.php` through `const.php`):
+
+| Key | Default | Purpose |
+|---|---|---|
+| `votingEventAlias` | `''` | events event alias; must match `^[a-z0-9_-]{1,32}$`, and an empty alias keeps voting off |
+| `votingEnabled` | `true` | stream-side kill switch; only an explicit `false` disables voting in `/admin` |
+| `chatSsoSecret` | `''` | shared HMAC secret, also used to sign every live-voting request; it must equal events `sso.chat_secret` |
+| `chatEventsUrl` | `https://events.retroscene.org` | events base URL; `const.php` trims a trailing slash for API calls |
+
+`$const['votingEnabled']` is the effective flag: `votingEffectiveEnabled()` requires a valid alias, an enabled chat (`$const['chatEnabled']`) and a switch that is not explicitly `false`. `includes/pages/live.php` emits the popup, the offcanvas, the nav item and `window.streamVoting` only when it is true; `includes/pages/voting.php` answers `503 {"enabled":false}` otherwise (and when `chatSsoSecret` is empty). Viewer identity comes only from the signed `stream_chat` cookie — there is no second login.
+
+- The public state is cached per alias in `var/voting/state.json` (`{alias, fetched_at, state}`) with a 2-second TTL and a 30-second stale grace when events is unreachable. A cached entry is served only to the alias that wrote it; a stale entry from another event is never used. Readers do not lock, writers replace through `tmp` + `rename`, and an exclusive `voting.lock` coalesces a burst into one upstream fetch. The cache holds only the validated public fields (`votingStatePayload()`), never `voted`, so the shared file cannot leak per-user votes.
+- Requests to events are signed with HMAC-SHA256 over `"stream-live-voting\n" . <raw JSON body>` and sent as `X-Stream-Signature`; the body carries `action`, `alias`, `ts` and `uid` (for `myVotes`/`vote`), plus `workID`, `vote`, `client_ip` and `user_agent` for a vote. Events accepts `ts` within ±300 s, so the stream clock must be sane.
+- `POST /api/voting?action=vote` requires the same-origin `Origin` plus `X-Requested-With: XMLHttpRequest` as chat posts. Statuses: `400` invalid payload or a vote rejected by events, `401` not authenticated, `403` foreign origin, `405` wrong method, `503` voting disabled, no secret, or an unusable events response. `mine` is GET-only and never cached.
+- `public_html/assets/js/voting.js` polls `/api/voting` every 5 s (paused while the tab is hidden) and fetches `/api/voting?action=mine` whenever the signed-in user changes. It renders every string from events with `textContent` and accepts a screenshot only as an absolute `http(s)` URL. The popup appears only in live mode while the stream is online, with no offcanvas open, no fullscreen element and no offline panel; it stays hidden while the Recording offcanvas or the Voting offcanvas is open or switching, and a 5-second announcement takes priority over the work card. On `max-width: 575.98px` the card collapses to a compact pill after 1 s. The nav item is hidden until the state reports `open`; the offcanvas lists all open works with the category, screenshots, a vote scale for a signed-in user and the guest `Log in via events` call to action.
+- Admin is the Voting tab of `/admin`, available to the owner and the operator: `voting_toggle` writes `votingEnabled`, and the alias is shown read-only (the owner edits it in Branding). The tab warns when chat SSO is not configured. The toggle is intentionally not an owner-only action, so the operator can stop voting without getting Branding or Settings access.
+- Tests are `tests/voting_http_test.php`, `tests/voting_store_test.php`, `tests/voting_markup_test.sh`, `tests/voting_ui_test.sh` and `tests/voting_api_test.sh`; the UI suite needs `chromium`. All boot throwaway `php -S` servers with `STREAM_CONFIG` pointing at a temporary config, so no local stand or database is needed.
+
 ## Key Directories
 
 | Path | Purpose |
@@ -134,8 +166,12 @@ Config keys (from `site-config.php` through `const.php`):
 | `includes/game_http.php` | Pure game rules: score check, day key, announcement text, public board rows |
 | `includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
 | `includes/game_store.php` | JSONL game store: today/alltime boards, run nonces, rate limits, audit log |
+| `includes/pages/voting.php` | Live-voting JSON API: cached public state, the viewer’s votes, vote forwarding |
+| `includes/voting_http.php` | Request signing, events payload validation, effective enable flag |
+| `includes/voting_store.php` | Per-alias public state cache: TTL, stale grace, `voting.lock` |
+| `public_html/assets/js/voting.js` | Voting client: popup, nav item, offcanvas list, polling, votes |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
-| `var/` | Fallback viewer-counter state (`viewers.json`), chat state (`var/chat/`), and game boards (`var/game/`) above the docroot; gitignored |
+| `var/` | Fallback viewer-counter state (`viewers.json`), chat state (`var/chat/`), game boards (`var/game/`) and the voting cache (`var/voting/`) above the docroot; gitignored |
 | `site-config.php` | Untracked admin passwords, operator role and branding overrides (copy of `site-config.example.php`) |
 | `deploy/production/` | Production systemd units and the `hls-view-counter` IP+UA patch |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
@@ -256,7 +292,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Include contract:** set `$const`, `$pageTitle`, and `$activePage` (`live`) before including `includes/header.php`. Footer inclusion expects `$activePage`; it closes `<main>`, the container, `<body>`, and `<html>`. Put page-specific JS before the footer include.
 - **Direct-access guards:** all PHP lives above `public_html/`, so nginx cannot serve it. Page controllers additionally start with `if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }`, so a direct include cannot run.
 - **Shared code belongs in includes:** head assets, nav, active-link state, footer, player initialization, autoplay, and viewer polling are shared. Avoid reintroducing copies in the page files.
-- **Config is a returned array:** `includes/const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/../const.php');`. `header` is admin-controlled HTML and is echoed raw in `includes/header.php`; `titlePrefix` remains plain text and is escaped. Shared settings such as `hlsUrl` belong there. Branding overrides, the admin password, `chatEnabled`, `chatSsoSecret`, and the operator keys `operatorEnabled`/`operatorPassword` come from the untracked `site-config.php` at the repo root; `includes/const.php` exposes only `titlePrefix`, `header`, `icon`, `iconLink`, `chatEventsUrl`, and the computed boolean `chatEnabled` from it. `icon`/`iconLink` render the 32 px icon before the header; when only `iconLink` is set, the icon comes from that origin's `/assets/main/favicon/favicon-32x32.png`. The old `eventsUrl` key is still read as a fallback for `iconLink`. The secret itself must never reach `$const` or any response.
+- **Config is a returned array:** `includes/const.php` does `return array(...)`; pages load it with `$const = include(__DIR__.'/../const.php');`. `header` is admin-controlled HTML and is echoed raw in `includes/header.php`; `titlePrefix` remains plain text and is escaped. Shared settings such as `hlsUrl` belong there. Branding overrides, the admin password, `chatEnabled`, `chatSsoSecret`, and the operator keys `operatorEnabled`/`operatorPassword` come from the untracked `site-config.php` at the repo root; `includes/const.php` exposes only `titlePrefix`, `header`, `icon`, `iconLink`, `chatEventsUrl`, `votingEventAlias`, and the computed booleans `chatEnabled` and `votingEnabled` from it (`votingEnabled` is only the effective flag — the raw kill switch stays in `site-config.php`). `icon`/`iconLink` render the 32 px icon before the header; when only `iconLink` is set, the icon comes from that origin's `/assets/main/favicon/favicon-32x32.png`. The old `eventsUrl` key is still read as a fallback for `iconLink`. The secret itself must never reach `$const` or any response.
 - **Deterministic filesystem paths:** use `__DIR__` for includes and media paths. Do not introduce CWD-relative paths.
 - **Recordings routing:** the archive is the offcanvas on `/`; the router maps `/recordings[?file=]` to `includes/pages/recordings.php`, which 301-redirects to `/` or `/?file=<file>`. Do not recreate a `recordings/` directory. Route mapping lives only in `public_html/index.php`.
 - **Media location:** `rec/` belongs above `public_html`. nginx maps `/rec/` with `root /opt/www`; `includes/pages/live.php` uses `dirname(__DIR__, 2).'/rec'`. Do not serve it by placing media back under the docroot.
@@ -269,15 +305,17 @@ curl -s http://127.0.0.1/hls/main.m3u8
 - **Offline invitation:** `includes/pages/live.php` renders `#offline-panel` as two stacked cards: `Stream is offline` with the optional `Watch latest recording` link, and a game card whose whole body is `<a id="offline-play" href="/game/">` (inline SVG blimp with a bobbing hull and a spinning four-blade propeller; both animations stop under `prefers-reduced-motion: reduce`) plus the `#offline-user` login/read-only line. `/assets/js/live.js` intercepts only a plain activation (button 0, no Ctrl/Cmd/Shift/Alt) to open the lazy iframe; modified clicks follow the real href, and the card is the focus target restored by `closeGame()`. Compact rules at `max-width: 575.98px` shrink the cards so both fit the 16:9 frame at 320 px wide.
 - **Chat colours:** the message body colour is a stable FNV-1a hash of the author name into 8 bright palette colours (`/assets/js/chat.js`); keep it deterministic across visits, and keep links inside a message at `color: inherit`. Tombstones ignore the colour and use the muted smaller style.
 - **Viewer count and recording label:** the nav Live link shows `Live (N)` when the stream is available with a positive count, and plain `Live` when the count is zero or the stream is offline; `includes/pages/live.php` updates it from `/api/stats?live=1` only in live mode and refuses the fetch when `live.js` reports the stream absent. The number lives in `#nav-live-count` next to the label; CSS adds the parentheses on desktop, while on mobile it renders as a small number after the icon. While a recording plays, `/assets/js/live.js` leaves the link as plain `Live` and shows `Playing: <date>` on a green plate in the video's top-right corner. There is no separate status badge or `#stream-status` element.
-- **Mobile layout (≤991.98px):** the header becomes one compact row (`padding: .5rem`, brand `1.25rem`, ellipsis via `.masthead-title`) with icon-only Live/Recordings on the right and a 2px active bar; `[hls]` is hidden. With chat enabled (`html.has-chat`) the page is locked to the viewport (`overflow: hidden`, `.cover-container` at `100dvh`), the video keeps 16:9, and the chat fills the remaining height (absolute `.chat-panel`, no outer border, zero gap, full bleed); only `.chat-messages` scrolls and the composer stays at the bottom. A chat-less page keeps normal document flow. In landscape (width > height) the video and chat sit side by side again, with the chat at 38% / max 360px.
+- **Mobile layout (≤991.98px):** the header becomes one compact row (`padding: .5rem`, brand `1.25rem`, ellipsis via `.masthead-title`) with icon-only Live/Recordings (plus Voting when enabled) on the right and a 2px active bar; `[hls]` is hidden. With chat enabled (`html.has-chat`) the page is locked to the viewport (`overflow: hidden`, `.cover-container` at `100dvh`), the video keeps 16:9, and the chat fills the remaining height (absolute `.chat-panel`, no outer border, zero gap, full bleed); only `.chat-messages` scrolls and the composer stays at the bottom. A chat-less page keeps normal document flow. In landscape (width > height) the video and chat sit side by side again, with the chat at 38% / max 360px.
 - **Chat quoting:** clicking a message name inserts `Name, ` into the composer; clicking a non-tombstone body inserts leading `> ` quote lines. Quotes render as a grey block with the matched author and scroll/highlight the source message on click; deleted messages are not quotable.
 - **Chat security:** message text is untrusted. Render it with `textContent`/`adminEsc`, never `innerHTML`. Only `POST` may mutate chat state, and every POST requires a same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`. The HMAC secret comes only from `site-config.php`; the events token is verified with `hash_equals`, and tampered or expired tokens are rejected.
 - **Chat storage:** all mutations go through `includes/chat_store.php` (exclusive `flock`, `tmp` + `rename`); do not append or truncate `var/chat/` files directly. Readers never lock. `var/chat/` stays above the docroot.
 - **Game storage:** all board mutations go through `includes/game_store.php` (exclusive `flock` on `game.lock`, `tmp` + `rename`); readers never lock and missing boards are empty. Run tokens come from `includes/game_token.php` (HMAC-SHA256, atomic `secret` publish); verify scores only through `gameScoreAllowed()`. `var/game/` stays above the docroot.
+- **Voting storage:** the public state cache lives in `var/voting/state.json` and is owned by `includes/voting_store.php` (exclusive `flock` on `voting.lock`, `tmp` + `rename`); never write it directly. The cache stores only the alias, timestamp and the validated public state — never `voted` or any user data. `var/voting/` stays above the docroot.
+- **Voting security:** events text is untrusted; render it with `textContent`, and accept a screenshot URL only when it matches `^https?://`. Every events call carries a fresh `ts` and an HMAC-SHA256 signature (`votingSign()`); the shared secret stays in `site-config.php`. A vote POST requires the same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`, and identity comes only from the `stream_chat` cookie.
 - **Game visuals:** the canvas has a black sky; the distant skyline uses the old `#0b1020` silhouette, obstacle buildings keep the bright Spectrum blue, the ground is grey paving tiles with random missing stones, and the 15 ZX Spectrum colours remain for the blimp body, windows, HUD and accents (the propeller disc is the only dark-grey element). The blimp propeller is a side-view spinning disc: a 7 px-wide dark grey (`#4a4a4a`) ellipse (11 px tall) with four white blades at 90° that step 30° per sprite frame at `PROP_FPS` 28 (840°/s, the same angular speed as the earlier two-blade 60°/14 fps setup; 60° steps alias into a backwards wobble with four blades). The blades reach 1 px past the rim; the block sits 2 px left of the nose and carries a 2 px black outline so the blades never merge with the white hull. It winds down for 0.6 s after a crash and freezes on pause. The menu has no subtitle: `PRESS SPACE TO FLY` blinks midway between the title and the TODAY panel (`MENU_BOARD_TOP` 98), and the bobbing blimp is centered on that text. The leaderboard panels have a dark-grey border; the active TODAY/ALL TIME tab is black on bright yellow, the signed-in player's top-10 row is yellow, and the TODAY date uses ZX magenta `#D700D7`. Board rows show up to 32 transliterated name characters; the compact menu/crash top-5 uses 12–14. Alpha is used only in `dim()` overlays for menu, paused, dead, and leaderboard screens; no gradients or background decoration. The logical canvas stays 320×180 with integer upscaling.
 - **Game controls:** `L` and `M` are matched by `e.code` (`KeyL`/`KeyM`), so they work in both Russian and English keyboard layouts. A `pointerdown` on the canvas calls `window.focus()` after `preventDefault()`, so a click on the game takes keyboard focus back from the parent page (the chat composer otherwise keeps it, and `L`/`M`/`Esc` stay dead until the game is reopened). After `CRASHED`, `Space`/click are ignored for 2 s (`RESTART_DELAY`) and the `SPACE / CLICK - AGAIN` prompt appears only when the pause ends; `L`/`M`/`Esc` stay active. Canvas names and `gameTitle` are transliterated to Latin because the 5x7 font is ASCII-only; HTML, admin and chat keep the original Cyrillic. The menu footer reads `M SOUND ON`/`M SOUND OFF` with `ON`/`OFF` in bright yellow; pressing `M` toggles sound without a toast. The gameplay hints say `SPACE / CLICK TO FLAP` and `SPACE / CLICK - AGAIN`.
 - **No name prompt:** the game never asks for or stores a user-supplied name. Identity is the `stream_chat` cookie only; the display name comes from the chat session and the title from `gameTitle` (plain text, max 32 characters).
-- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat and game modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `includes/pages/chat.php`, `includes/game_http.php`, `includes/game_token.php`, `includes/game_store.php`, `includes/pages/game_api.php`), which are an accepted exception.
+- **Naming:** camelCase PHP/JS functions and config keys (`formatName`, `titlePrefix`, `hlsUrl`, `updateNumViewers`); short PHP variables (`$const`, `$files`, `$file`, `$f`, `$recDir`, `$activePage`). No namespaces, classes, types, or `strict_types`, except the typed parameter and return signatures in the chat, game and voting modules (`includes/chat_token.php`, `includes/chat_store.php`, `includes/chat_http.php`, `includes/pages/chat.php`, `includes/game_http.php`, `includes/game_token.php`, `includes/game_store.php`, `includes/pages/game_api.php`, `includes/voting_http.php`, `includes/voting_store.php`, `includes/pages/voting.php`), which are an accepted exception.
 - **Recordings list:** `includes/pages/live.php` scans `rec/`, sorts newest first, filters files newer than 5 seconds (in-progress recording), and renders them into the offcanvas; `/assets/js/live.js` reuses `data-file`/`data-title` to swap the player source and URL; each list item's `href` is the real `/rec/<file>` URL (with `download`), so it can be copied or opened in a new tab while a normal click still switches the player.
 - **Recording listing:** `array_filter` excludes dotfiles, directories, and files modified in the last 5 seconds (the in-progress recording), then `array_values` reindexes. Keep this behavior when touching the scan logic.
 - **Raw output:** values are echoed without `htmlspecialchars`/`urlencode`. Keep edits minimal, but do not introduce new unescaped request or filename data.
@@ -291,7 +329,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | File | Role |
 |---|---|
 | `public_html/index.php` | Front controller: route table, trailing-slash normalization, plain-text 404 |
-| `includes/pages/live.php` | Live page: player, chat panel, recordings offcanvas, offline game invitation, `?file=` validation |
+| `includes/pages/live.php` | Live page: player, chat panel, voting popup and offcanvas, recordings offcanvas, offline game invitation, `?file=` validation |
 | `includes/pages/recordings.php` | 301 redirect from old `/recordings[?file=]` links to `/` |
 | `includes/header.php` | Shared head, local asset links, nav, `<main>` opening |
 | `includes/pages/stats.php` | Live viewer counter (hls-view-counter primary, page-ping fallback) |
@@ -306,21 +344,30 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `includes/game_http.php` | Pure rules: score check, day key, announcement text, public rows |
 | `includes/game_token.php` | Signed run tokens and atomic `secret` key publishing |
 | `includes/game_store.php` | JSONL boards, run nonces, rate limits, 30-day prune, audit log |
+| `includes/pages/voting.php` | Voting JSON API: public state, own votes, vote forwarding |
+| `includes/voting_http.php` | Voting request signing, events payload validation, enable flag |
+| `includes/voting_store.php` | Per-alias public state cache, stale grace, fetch lock |
+| `public_html/assets/js/voting.js` | Voting client: popup, nav item, offcanvas, polling, votes |
 | `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
 | `tests/chat_store_test.php` | TAP-style tests for the JSONL store and rate limit |
 | `tests/chat_presence_test.php` | TAP-style tests for presence TTL, cap, coalescing and repair |
 | `tests/game_http_test.php` | TAP-style tests for the score rule and announcement wording |
 | `tests/game_store_test.php` | TAP-style tests for the board store and prune |
 | `tests/game_token_test.php` | TAP-style tests for run tokens and nonce consumption |
+| `tests/voting_http_test.php` | TAP-style tests for signing, payload validation and the enable flag |
+| `tests/voting_store_test.php` | TAP-style tests for the state cache: TTL, stale grace, alias isolation |
 | `tests/chat_api_test.sh` | Chat API smoke: heartbeat, `online`, `me`, posting updates `last_post` |
 | `tests/router_test.sh` | Route table: 200/301/404, old URLs gone, static assets bypass the router |
-| `tests/admin_role_test.sh` | Admin roles: operator login, read-only Branding, forbidden owner actions, session invalidation |
+| `tests/admin_role_test.sh` | Admin roles: operator login, read-only Branding, forbidden owner actions, voting toggle, session invalidation |
+| `tests/voting_markup_test.sh` | Voting markup and config on enabled/disabled pages |
+| `tests/voting_ui_test.sh` | Headless popup, pill/card, offcanvas suspension and announcement priority |
+| `tests/voting_api_test.sh` | `/api/voting` cache, origin, auth, vote forwarding and disabled mode |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
-| `includes/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`, `gameTitle`, `gameDayTimezone`; merges overrides and computes `chatEnabled` from `site-config.php` |
-| `includes/pages/admin.php` | Admin UI: login, branding, recording deletion, chat and game moderation, owner-only Settings (chat and operator toggles, operator password) |
+| `includes/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`, `gameTitle`, `gameDayTimezone`, `votingEventAlias`; merges overrides and computes `chatEnabled` and the effective `votingEnabled` from `site-config.php` |
+| `includes/pages/admin.php` | Admin UI: login, branding, recording deletion, chat, game and voting moderation, owner-only Settings (chat and operator toggles, operator password) |
 | `includes/format.php` | Shared `formatName()` recording-name formatter |
-| `site-config.example.php` | Template for the untracked root config (password, branding, `icon`/`iconLink`, game title/timezone, chat toggle and secret, operator toggle and password) |
+| `site-config.example.php` | Template for the untracked root config (password, branding, `icon`/`iconLink`, game title/timezone, voting alias and kill switch, chat toggle and secret, operator toggle and password) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
 | `public_html/assets/css/cover.css` | Site styling (Bootstrap Cover plus custom classes) |
 | `public_html/favicon.ico` | Site icon |
@@ -353,7 +400,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 
 ## Testing & QA
 
-- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Seven plain-PHP TAP-style test files live in `tests/` (four chat, three game); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game API, the chat API/presence, routing, a headless-Chromium game smoke, and the offline panel. Other checks are `php -l`, `node --check`, route checks, and stream probes.
+- **No CI or test framework.** There is no PHPUnit/Pest/Codeception and no coverage configuration. Nine plain-PHP TAP-style test files live in `tests/` (four chat, three game, two voting); run them with `php tests/<name>.php`. Shell tests cover the game store concurrency, the game and chat APIs, routing, role checks, a headless-Chromium game smoke, the offline panel, and the voting markup/UI/API suites. Other checks are `php -l`, `node --check`, route checks, and stream probes.
 - **Syntax check after edits:**
   ```bash
   find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php
@@ -380,10 +427,20 @@ curl -s http://127.0.0.1/hls/main.m3u8
   bash tests/admin_role_test.sh           # owner/operator roles via STREAM_ADMIN_CONFIG
   ```
   `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` need `chromium` (and `game_smoke.sh` also PIL for the screenshot check). The score rule is deliberately loose: `gameScoreAllowed()` accepts multiples of 10 for runs of at least 3 seconds up to `20 × elapsed + 50`; the API allows 60 starts per hour per user id and 20 submissions per minute per IP.
+- **Voting tests:**
+  ```bash
+  php tests/voting_http_test.php          # signing, payload validation, enable flag
+  php tests/voting_store_test.php         # cache TTL, stale grace, alias isolation
+  bash tests/voting_markup_test.sh        # nav/popup/offcanvas markup and client config
+  bash tests/voting_ui_test.sh            # headless popup: card, pill, suspension, announcement
+  bash tests/voting_api_test.sh           # /api/voting cache, origin, auth, vote forwarding, disabled
+  ```
+  The three shell suites boot throwaway `php -S` servers with a temporary `STREAM_CONFIG`, use a stub events server that verifies the HMAC, and need no local stand or database; `voting_ui_test.sh` uses `chromium` (`CHROMIUM=/path/to/chromium` overrides the binary).
 - **JavaScript syntax:**
   ```bash
   node --check public_html/assets/js/chat.js
   node --check public_html/assets/js/live.js
+  node --check public_html/assets/js/voting.js
   node --check public_html/assets/game/game.js
   node --check public_html/assets/game/leaderboard.js
   ```
@@ -401,6 +458,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/game/             # 200
   curl -s http://127.0.0.1/api/game?action=boards                       # {"ok":true,...}
   curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/api/game     # 400 JSON, not 404
+  curl -s http://127.0.0.1/api/voting                                   # enabled JSON, or 503 when voting is off
+  curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/api/voting?action=mine  # 401 as a guest
   curl -s http://127.0.0.1/hls/main.m3u8                                # #EXTM3U playlist
   curl -s 'http://127.0.0.1/api/chat?action=history&after_id=0'         # enabled JSON, or 503 when chat is off
   curl -s -o /dev/null -w '%{http_code}\n' -X POST http://127.0.0.1/api/chat?action=post  # 403 without Origin/XHR while chat is enabled; 503 first when disabled
@@ -439,4 +498,5 @@ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1/rec/missing.mp4  # 404
   6. With `make admin-init`, `/admin` returns 200 with a login form; a wrong password is rejected with ~1 s delay; the right one shows Branding + Recordings + Chat + Game + Settings; saving changes `/` (`titlePrefix` escaped, `header` accepts HTML up to 1000 characters, `icon` accepts an http(s) URL or root-relative path, `iconLink` must be http(s) or empty; the icon is rendered before the header); deleting a recording removes it from `rec/` and the offcanvas; `Delete all` leaves only `.gitkeep`; a POST without a valid CSRF token returns 403. With `operatorEnabled` and `operatorPassword` set, the operator password logs in to Recordings + Chat + Game with read-only Branding and no Settings; `save`, `chat_toggle` and the operator actions return 403 for it; disabling the role or changing the password in Settings logs the operator out on its next request.
   7. Chat with a matching secret: the panel appears on `/`; a guest sees history and the “Log in via events” link; after logging in on events the composer appears without a manual reload; a posted message shows for other browsers within ~3 s; Enter sends and Shift+Enter inserts a newline; a second message within 2 s is rejected; deleting it in `/admin` shows `Message deleted by moderator` in the feed; “Clear chat” empties every client after the next poll; with chat disabled the panel disappears and `/api/chat` returns 503; the composer stops at 256 characters; the nav shows plain `Live` and `Playing: <date>` appears on a green plate over the video while a recording plays; returning to Live restores `Live (N)`, and recording viewers are not counted as live viewers.
   8. With the stream stopped, `/` shows two stacked cards: `Stream is offline` with the latest-recording link, and the `Play <gameTitle>` blimp link with the guest login/read-only line; a plain click or Enter loads the game iframe (autofocused, sound on, `M` toggles it, `Esc`/`P` pause, `L` opens the leaderboard tabs, `Tab`/arrows switch TODAY/ALL TIME), while Ctrl/Cmd-click on the card opens `/game/` in a new tab. A guest result shows `LOG IN TO SAVE` and stores nothing; after an events login a saved run appears on both boards, the crash screen shows its ranks, and any improved run posts one `🏆` system chat message — gold for #1, silver for other places. Closing and reopening keeps the paused run; when the stream returns the “Stream is live” banner appears at the top-left of the frame (also over a recording) and Watch live closes the game and plays HLS. In `/admin` the Game tab deletes a row, clears a board, and lists audit lines, and the Branding `gameTitle` changes the panel, game menu and announcement author.
+  9. Voting QA needs `chatEnabled`, `chatSsoSecret` and a valid `votingEventAlias` pointing at an event with open works. With the stream live, the `Voting` nav item appears once the state reports open; a guest sees the popup card with `Log in via events` and no vote buttons. After an events login, clicking a scale value sends `POST /api/voting?action=vote`, the first open work's scale marks the chosen value, and clicking the same value again clears the vote; the offcanvas lists every open position, including service categories. The popup must hide while the Recordings or Voting offcanvas is open, while a recording plays, while the stream is offline and in fullscreen; on a phone it collapses to the pill after 1 s. `Disable voting` in `/admin` → Voting makes the nav, popup and `/api/voting` disappear (`503`).
 - **Coverage expectations:** no coverage measurement. The files under `tests/` are the only automated tests.

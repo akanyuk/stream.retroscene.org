@@ -1,6 +1,6 @@
 # stream.retroscene.org
 
-Seasonal live-stream portal for retroscene demo parties: a single-page live HLS player with chat and a recordings offcanvas, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
+Seasonal live-stream portal for retroscene demo parties: a single-page live HLS player with chat, live voting, a recordings offcanvas, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
 
 ## Stack
 
@@ -22,20 +22,23 @@ public_html/                 nginx document root
 includes/                    PHP code above the docroot
   const.php                  branding defaults and HLS URL
   header.php                 shared head, nav, and <main> opening
-  pages/live.php             live page: player, chat, recordings offcanvas
+  pages/live.php             live page: player, chat, voting, recordings offcanvas
   pages/admin.php            admin UI (URL: /admin, no navigation link)
   pages/chat.php             chat JSON API (/api/chat)
   pages/stats.php            viewer counter (/api/stats)
   pages/game.php             offline ZEPPELIN RUN shell (/game/)
   pages/game_api.php         game leaderboard API (/api/game)
+  pages/voting.php           live-voting API (/api/voting)
   pages/recordings.php       301 redirect for old /recordings links
   chat_*.php, game_*.php     token, store and rules modules
+  voting_*.php               voting signing, payload checks, state cache
 router.php                   dev router for php -S (outside the docroot)
 site-config.php              admin passwords, operator role + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
 var/game/                    game leaderboards, run tokens, audit log (gitignored)
+var/voting/                  cached public live-voting state (gitignored)
 deploy/production/           production units, scripts, hls-view-counter patch
 media/mf11.mp4               looping source for the local test stream
 docker/php/                  PHP 8.5-FPM image
@@ -107,6 +110,15 @@ make record-cut
 
 While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game/`: a lazy iframe with the game and TODAY / ALL TIME leaderboards served by `/api/game`. Scores live in `var/game/` and are saved only for users logged in via events: a guest on a chat-enabled site sees `LOG IN TO SAVE`, while with chat/saving disabled the game shows `SCORES ARE READ-ONLY`. The title is configurable in `/admin` → Branding (`gameTitle`, default `ZEPPELIN RUN`); the daily board resets in the `gameDayTimezone` timezone (default `Europe/Moscow`) and keeps a 30-day archive.
 
+## Live voting
+
+While the stream is live, `/` mirrors the open voting of the events site. The `Voting` nav item opens a right offcanvas with every open position (service categories included), and a popup over the top-centre of the video offers the first open work with its vote scale. Guests see `Log in via events` and no vote buttons; a signed-in events user votes through the existing `stream_chat` cookie, and clicking the same value again clears that vote. The popup hides while either offcanvas is open, while a recording plays or the stream is offline, and in fullscreen; on a phone it collapses to a compact pill after 1 s.
+
+- Config in `site-config.php`: `votingEventAlias` (the events event alias; empty keeps voting off), `votingEnabled` (stream-side kill switch, default `true`), and the already required `chatSsoSecret` / `chatEnabled`. Voting is effective only with an alias, an enabled chat and a non-empty secret.
+- `GET /api/voting` returns the cached public state with a 2-second TTL and a 30-second stale grace; `GET /api/voting?action=mine` returns the viewer's votes; `POST /api/voting?action=vote` sets or clears one vote and requires the same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`.
+- The cache is per alias in `var/voting/state.json`; it stores only public fields, never per-user votes. Requests to events are signed with HMAC-SHA256 over `"stream-live-voting\n" . <raw body>` using `chatSsoSecret`, so the stream clock must stay within ±300 seconds of the events clock.
+- `/admin` → Voting is available to the owner and the operator. It toggles voting and shows the alias read-only; the owner edits the alias in Branding.
+
 ## Routes
 
 | URL | Served by |
@@ -114,20 +126,21 @@ While the stream is down, the page offers the ZEPPELIN RUN arcade game at `/game
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
-| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game (+ owner-only Settings); the operator role gets read-only Branding and no Settings (direct link only) |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game / Voting (+ owner-only Settings); the operator role gets read-only Branding, the Voting toggle and no Settings (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
 | `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
+| `/api/voting` | `includes/pages/voting.php`: cached live-voting state, own votes, vote forwarding (`state`, `mine`, `vote`) |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
 | `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game, two voting) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`, `bash tests/admin_role_test.sh`, `bash tests/voting_markup_test.sh`, `bash tests/voting_ui_test.sh`, `bash tests/voting_api_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
 
 ## Notes
 
 - Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, the operator toggle and the operator password: an operator signs in with that password and gets Recordings, Chat and Game moderation, a read-only Branding view, and no Settings.
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, the operator toggle and the operator password: an operator signs in with that password and gets Recordings, Chat, Game and Voting moderation (including the voting switch), a read-only Branding view, and no Settings.
