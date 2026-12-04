@@ -19,6 +19,9 @@ return array(
         'votingEnabled' => true,
         'chatEnabled' => false,
         'chatSsoSecret' => '',
+        // events base URL used by the chat SSO and the browser identity calls.
+        // Local development: 'http://localhost' (events on port 80).
+        'chatEventsUrl' => 'https://events.retroscene.org',
         // Partial admin role: Recordings, Chat and Game, with read-only Branding.
         // The owner sets the password and enables the role in /admin → Settings.
         'operatorEnabled' => false,
