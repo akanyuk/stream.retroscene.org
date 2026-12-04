@@ -500,6 +500,36 @@ main.inner.cover {
 }
 
 /*
+ * Live voting markup hooks. The popup, card and panel states are styled by
+ * voting.js/task S7; these base rules only keep the skeleton in place.
+ */
+.voting-panel {
+  color: #fff;
+  background-color: #2b2b2b;
+  border-left: 1px solid rgba(255, 255, 255, .15);
+  text-align: left;
+}
+
+.voting-panel .offcanvas-header {
+  border-bottom: 1px solid rgba(255, 255, 255, .15);
+}
+
+.voting-panel .btn-close {
+  filter: invert(1) grayscale(1);
+}
+
+.voting-popup {
+  position: absolute;
+  top: .75rem;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 2;
+  width: max-content;
+  max-width: calc(100% - 1.5rem);
+  text-align: left;
+}
+
+/*
  * Live page chat
  */
 .chat-panel {

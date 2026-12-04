@@ -210,6 +210,7 @@
       streamState.online = online;
       streamState.known = true;
       window.streamIsOnline = online;
+      window.dispatchEvent(new CustomEvent('stream-status', { detail: { online: online } }));
       if (typeof window.updateNumViewers === 'function') {
         window.updateNumViewers();
       }
@@ -248,6 +249,7 @@
       streamState.online = false;
       streamState.known = true;
       window.streamIsOnline = false;
+      window.dispatchEvent(new CustomEvent('stream-status', { detail: { online: false } }));
       livePending = false;
       if (typeof window.updateNumViewers === 'function') {
         window.updateNumViewers();

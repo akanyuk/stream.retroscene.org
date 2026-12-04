@@ -60,6 +60,8 @@ if ($const['chatEnabled'] && $chatSsoSecret !== '' && isset($_COOKIE['stream_cha
 }
 $offlineSaving = $const['chatEnabled'] && $chatSsoSecret !== '';
 $offlineLoginUrl = rtrim($const['chatEventsUrl'], '/').'/sso?return_to='.rawurlencode($chatReturnTo);
+$votingEventsBase = rtrim($const['chatEventsUrl'], '/');
+$votingSsoUrl = $votingEventsBase.'/sso?return_to='.rawurlencode($chatReturnTo);
 
 include __DIR__.'/../header.php';
 ?>
@@ -74,6 +76,20 @@ include __DIR__.'/../header.php';
 <?php endif; ?>
                                                 </video-js>
                                                 <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
+<?php if ($const['votingEnabled']): ?>
+                                                <div id="voting-popup" class="voting-popup" hidden>
+                                                        <div id="voting-popup-card" class="voting-popup-card" role="dialog" aria-labelledby="voting-popup-title">
+                                                                <button type="button" class="voting-popup-close" aria-label="Dismiss voting card">&times;</button>
+                                                                <div id="voting-popup-pill" class="voting-popup-pill"></div>
+                                                                <div id="voting-popup-title" class="voting-popup-title"></div>
+                                                                <div id="voting-popup-author" class="voting-popup-author"></div>
+                                                                <div id="voting-popup-scale" class="voting-popup-scale"></div>
+                                                                <div id="voting-popup-more" class="voting-popup-more" hidden></div>
+                                                                <div id="voting-popup-status" class="voting-popup-status" role="status"></div>
+                                                                <div id="voting-popup-guest" class="voting-popup-guest" hidden><a href="<?php echo htmlspecialchars($votingSsoUrl, ENT_QUOTES, 'UTF-8'); ?>">Log in via events</a> to vote.</div>
+                                                        </div>
+                                                </div>
+<?php endif; ?>
                                                 <div id="offline-panel" class="offline-panel" hidden>
                                                         <div id="offline-intro">
                                                                 <div class="offline-card offline-card-stream">
@@ -188,6 +204,19 @@ include __DIR__.'/../header.php';
 <?php endif; ?>
         </div>
 </div>
+<?php if ($const['votingEnabled']): ?>
+<div class="offcanvas offcanvas-end voting-panel" tabindex="-1" id="votingPanel" aria-labelledby="votingPanelLabel">
+        <div class="offcanvas-header">
+                <h5 class="offcanvas-title" id="votingPanelLabel">Live voting</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="offcanvas" aria-label="Close"></button>
+        </div>
+        <div class="offcanvas-body">
+                <p id="voting-panel-note" class="voting-panel-note"></p>
+                <div id="voting-panel-list" class="voting-panel-list"></div>
+                <p id="voting-panel-guest" class="voting-panel-guest" hidden><a href="<?php echo htmlspecialchars($votingSsoUrl, ENT_QUOTES, 'UTF-8'); ?>">Log in via events</a> to vote.</p>
+        </div>
+</div>
+<?php endif; ?>
 <script>
 window.chatEventsUrl = <?php echo json_encode($const['chatEventsUrl'], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
 window.chatEventsBase = <?php echo json_encode(rtrim($const['chatEventsUrl'], '/'), JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
@@ -197,6 +226,15 @@ window.streamLive = {
         recordingTitle: <?php echo json_encode($const['titlePrefix'].' / Recordings / ', JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>
 };
 window.streamInitialFile = <?php echo json_encode($initialFile, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+<?php if ($const['votingEnabled']): ?>
+window.streamEventsBase = <?php echo json_encode($votingEventsBase, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>;
+window.streamVoting = {
+        enabled: true,
+        stateUrl: '/api/voting',
+        ssoUrl: <?php echo json_encode($votingSsoUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
+        pollMs: 5000
+};
+<?php endif; ?>
 </script>
 <script src="/assets/js/chat.js?v=<?php echo (int) @filemtime(dirname(__DIR__, 2).'/public_html/assets/js/chat.js'); ?>"></script>
                 </main>
@@ -273,6 +311,9 @@ function updateNumViewers() {
 }
 </script>
 <script src="/assets/js/live.js?v=<?php echo (int) @filemtime(dirname(__DIR__, 2).'/public_html/assets/js/live.js'); ?>"></script>
+<?php if ($const['votingEnabled']): ?>
+<script src="/assets/js/voting.js?v=<?php echo (int) @filemtime(dirname(__DIR__, 2).'/public_html/assets/js/voting.js'); ?>"></script>
+<?php endif; ?>
 
 </body>
 </html>
