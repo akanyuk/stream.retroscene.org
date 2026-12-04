@@ -500,10 +500,186 @@ main.inner.cover {
 }
 
 /*
- * Live voting markup hooks. The popup, card and panel states are styled by
- * voting.js/task S7; these base rules only keep the skeleton in place.
+ * Live voting popup. It sits above the player but below the offline panel
+ * (z-index 3) so an absent stream still owns the frame.
+ */
+.voting-popup {
+  position: absolute;
+  top: .75rem;
+  left: 50%;
+  z-index: 2;
+  width: min(440px, calc(100% - 1.5rem));
+  transform: translateX(-50%);
+  text-align: left;
+}
+
+.voting-popup[hidden] {
+  display: none;
+}
+
+.voting-popup-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: .35rem;
+  padding: .7rem .8rem;
+  color: #fff;
+  background-color: rgba(18, 18, 18, .84);
+  border: 1px solid rgba(255, 255, 255, .18);
+  border-radius: .5rem;
+  box-shadow: 0 .35rem 1.2rem rgba(0, 0, 0, .45);
+  backdrop-filter: blur(4px);
+}
+
+.voting-popup-card:focus-within {
+  border-color: rgba(255, 209, 102, .65);
+}
+
+.voting-popup-close {
+  position: absolute;
+  top: .15rem;
+  right: .3rem;
+  width: 1.6rem;
+  height: 1.6rem;
+  padding: 0;
+  font-size: 1.15rem;
+  line-height: 1;
+  color: rgba(255, 255, 255, .7);
+  background: none;
+  border: 0;
+  border-radius: 50%;
+  cursor: pointer;
+}
+
+.voting-popup-close:hover,
+.voting-popup-close:focus-visible {
+  color: #fff;
+  background-color: rgba(255, 255, 255, .12);
+}
+
+.voting-popup-pill {
+  display: none;
+  overflow: hidden;
+  max-width: 100%;
+  font-size: .82rem;
+  font-weight: 700;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.voting-popup-title {
+  padding-right: 1.4rem;
+  font-size: .95rem;
+  font-weight: 700;
+  line-height: 1.25;
+  overflow-wrap: anywhere;
+}
+
+.voting-popup-author {
+  font-size: .78rem;
+  color: rgba(255, 255, 255, .62);
+  overflow-wrap: anywhere;
+}
+
+.voting-popup-scale,
+.voting-panel-scale {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: .3rem;
+}
+
+.voting-popup-scale[hidden] {
+  display: none;
+}
+
+.voting-scale-btn {
+  min-width: 0;
+  padding: .22rem .1rem;
+  font: inherit;
+  font-size: .8rem;
+  font-weight: 700;
+  color: #fff;
+  background-color: rgba(255, 255, 255, .08);
+  border: 1px solid rgba(255, 255, 255, .22);
+  border-radius: .25rem;
+  cursor: pointer;
+}
+
+.voting-scale-btn:hover {
+  background-color: rgba(255, 255, 255, .18);
+}
+
+.voting-scale-btn:focus-visible {
+  outline: 2px solid #ffd166;
+  outline-offset: 2px;
+}
+
+.voting-scale-btn.active {
+  color: #1a1a1a;
+  background-color: #ffd166;
+  border-color: #ffd166;
+}
+
+.voting-scale-btn:disabled {
+  opacity: .55;
+  cursor: wait;
+}
+
+.voting-popup-status {
+  font-size: .78rem;
+  color: #ff9b9b;
+}
+
+.voting-popup-status:empty {
+  display: none;
+}
+
+.voting-popup-guest {
+  font-size: .8rem;
+  color: rgba(255, 255, 255, .78);
+}
+
+.voting-popup-guest[hidden] {
+  display: none;
+}
+
+.voting-popup-guest a,
+.voting-panel-guest a {
+  color: #ffd166;
+  text-decoration: underline;
+}
+
+.voting-popup-more {
+  font-size: .78rem;
+}
+
+.voting-popup-more[hidden] {
+  display: none;
+}
+
+.voting-popup-more-link {
+  padding: 0;
+  font: inherit;
+  color: rgba(255, 255, 255, .7);
+  background: none;
+  border: 0;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.voting-popup-more-link:hover,
+.voting-popup-more-link:focus-visible {
+  color: #ffd166;
+}
+
+/*
+ * Live voting offcanvas. The panel is 440 px on desktop and full width on
+ * phones; the same vote buttons are reused inside it.
  */
 .voting-panel {
+  --bs-offcanvas-width: 440px;
+  width: 440px;
+  max-width: 100%;
   color: #fff;
   background-color: #2b2b2b;
   border-left: 1px solid rgba(255, 255, 255, .15);
@@ -518,15 +694,64 @@ main.inner.cover {
   filter: invert(1) grayscale(1);
 }
 
-.voting-popup {
-  position: absolute;
-  top: .75rem;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 2;
-  width: max-content;
-  max-width: calc(100% - 1.5rem);
-  text-align: left;
+.voting-panel-note {
+  margin-bottom: .6rem;
+  font-size: .85rem;
+  color: rgba(255, 255, 255, .6);
+}
+
+.voting-panel-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.voting-panel-guest {
+  margin-bottom: .8rem;
+  font-size: .85rem;
+}
+
+.voting-panel-guest[hidden] {
+  display: none;
+}
+
+.voting-panel-heading {
+  margin-bottom: .15rem;
+  font-size: .72rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #ffd166;
+}
+
+.voting-panel-announcement-title,
+.voting-panel-work-title {
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.voting-panel-announcement-description,
+.voting-panel-work-author {
+  font-size: .8rem;
+  color: rgba(255, 255, 255, .62);
+  overflow-wrap: anywhere;
+}
+
+.voting-panel-screenshot {
+  display: block;
+  width: 100%;
+  height: auto;
+  margin-top: .35rem;
+  background-color: #000;
+  border-radius: .35rem;
+}
+
+.voting-panel-work .voting-panel-scale {
+  margin-top: .4rem;
+}
+
+.voting-panel-empty {
+  color: rgba(255, 255, 255, .6);
 }
 
 /*
@@ -1072,5 +1297,55 @@ main.inner.cover {
 
   .offline-user {
     font-size: .72rem;
+  }
+
+  /* Live voting: a narrow pill that expands to the full 2x5 card. */
+  .voting-popup {
+    top: .4rem;
+    width: calc(100% - .8rem);
+    max-width: 340px;
+  }
+
+  .voting-popup-card {
+    gap: .25rem;
+    padding: .45rem .6rem;
+  }
+
+  .voting-popup.is-compact .voting-popup-card {
+    width: max-content;
+    max-width: 100%;
+    margin: 0 auto;
+    padding: .32rem .85rem;
+    border-radius: 999px;
+    cursor: pointer;
+  }
+
+  .voting-popup.is-compact .voting-popup-pill {
+    display: block;
+  }
+
+  .voting-popup.is-compact .voting-popup-title,
+  .voting-popup.is-compact .voting-popup-author,
+  .voting-popup.is-compact .voting-popup-scale,
+  .voting-popup.is-compact .voting-popup-more,
+  .voting-popup.is-compact .voting-popup-status,
+  .voting-popup.is-compact .voting-popup-guest,
+  .voting-popup.is-compact .voting-popup-close {
+    display: none;
+  }
+
+  .voting-popup-scale,
+  .voting-panel-scale {
+    gap: .2rem;
+  }
+
+  .voting-scale-btn {
+    padding: .26rem .05rem;
+    font-size: .72rem;
+  }
+
+  .voting-panel {
+    --bs-offcanvas-width: 100%;
+    width: 100%;
   }
 }
