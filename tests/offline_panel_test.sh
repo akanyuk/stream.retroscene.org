@@ -33,6 +33,9 @@ if printf '%s' "$PAGE" | grep -q 'while you wait'; then
   exit 1
 fi
 printf '%s' "$PAGE" | grep -q 'class="offline-card offline-card-stream"'
+printf '%s' "$PAGE" | grep -q 'class="offline-title"'
+printf '%s' "$PAGE" | grep -q 'class="offline-icon"'
+printf '%s' "$PAGE" | grep -q 'Stream is offline'
 printf '%s' "$PAGE" | grep -q 'class="offline-card offline-card-game"'
 PLAY_TAG="$(printf '%s' "$PAGE" | grep 'id="offline-play"')"
 printf '%s' "$PLAY_TAG" | grep -q '<a '

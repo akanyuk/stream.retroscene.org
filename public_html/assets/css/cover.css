@@ -202,8 +202,26 @@ main.inner.cover {
 }
 
 .offline-title {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: .75rem;
+  width: 100%;
   font-size: 1.25rem;
   font-weight: 700;
+}
+
+.offline-icon-slot {
+  display: flex;
+  flex: 0 0 54px;
+  align-items: center;
+  justify-content: center;
+}
+
+.offline-icon {
+  flex: 0 0 auto;
+  width: 1.25em;
+  height: 1.25em;
 }
 
 #offline-intro {
@@ -236,6 +254,8 @@ main.inner.cover {
 }
 
 .offline-recording-link {
+  align-self: flex-start;
+  margin-left: calc(54px + .75rem);
   font-size: .9rem;
   color: #fff;
   text-decoration: underline;
@@ -897,7 +917,12 @@ main.inner.cover {
     font-size: 1.05rem;
   }
 
+  .offline-icon-slot {
+    flex-basis: 40px;
+  }
+
   .offline-recording-link {
+    margin-left: calc(40px + .75rem);
     font-size: .82rem;
   }
 
