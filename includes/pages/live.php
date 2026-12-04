@@ -232,7 +232,8 @@ window.streamVoting = {
         enabled: true,
         stateUrl: '/api/voting',
         ssoUrl: <?php echo json_encode($votingSsoUrl, JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT); ?>,
-        pollMs: 5000
+        pollMs: <?php echo (int) (getenv('VOTING_TEST_POLL_MS') ?: 5000); ?>,
+        forceVisible: <?php echo getenv('VOTING_TEST_FORCE_VISIBLE') === '1' ? 'true' : 'false'; ?>
 };
 <?php endif; ?>
 </script>

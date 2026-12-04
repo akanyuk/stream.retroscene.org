@@ -40,6 +40,8 @@
   var pollMs = typeof config.pollMs === 'number' && config.pollMs > 0
     ? config.pollMs
     : 5000;
+  // The headless UI test runs with a hidden document; never set in production.
+  var forceVisible = config.forceVisible === true;
   var announcementMs = 5000;
   var mobileQuery = window.matchMedia
     ? window.matchMedia('(max-width: 575.98px)')
@@ -54,9 +56,9 @@
   var pendingWorkID = null;
   var pollTimer = null;
   var polling = false;
-  var collapseTimer = null;
   var compact = false;
   var shownWorkID = null;
+  var stateInitialized = false;
 
   var announcementKey = null;
   var announcementActive = false;
@@ -98,6 +100,36 @@
     pill.textContent = work
       ? work.title + (vote ? ' · ' + vote : '')
       : '';
+  }
+
+  /**
+   * The current work is the one started last. Older APCu states have no
+   * startedAt, so the highest position (and then id) is the fallback.
+   */
+  function currentWork() {
+    var works = votingState && votingState.works ? votingState.works : [];
+    var best = null;
+    works.forEach(function (work) {
+      if (!best) {
+        best = work;
+        return;
+      }
+      var started = Number(work.startedAt) || 0;
+      var bestStarted = Number(best.startedAt) || 0;
+      if (started > bestStarted) {
+        best = work;
+        return;
+      }
+      if (started === bestStarted) {
+        var position = Number(work.position) || 0;
+        var bestPosition = Number(best.position) || 0;
+        if (position > bestPosition
+          || (position === bestPosition && Number(work.id) > Number(best.id))) {
+          best = work;
+        }
+      }
+    });
+    return best;
   }
 
   function normalizeVotes(map) {
@@ -278,10 +310,6 @@
 
   function startAnnouncement(type, announcement, key) {
     stopAnnouncementTimer();
-    if (collapseTimer !== null) {
-      window.clearTimeout(collapseTimer);
-      collapseTimer = null;
-    }
     announcementKey = key;
     announcementActive = true;
     announcementRemaining = announcementMs;
@@ -296,6 +324,7 @@
     }
     if (authorEl) {
       authorEl.textContent = announcement.description || '';
+      authorEl.hidden = false;
     }
     if (scaleEl) {
       clearNode(scaleEl);
@@ -316,8 +345,10 @@
   }
 
   function showWorkCard() {
-    var work = votingState && votingState.works ? votingState.works[0] : null;
+    var work = currentWork();
     if (!work) {
+      shownWorkID = null;
+      dismissedWork = null;
       hidePopup();
       return;
     }
@@ -329,10 +360,6 @@
     if (shownWorkID === null || String(shownWorkID) !== String(work.id)) {
       if (shownWorkID !== null) {
         dismissedWork = null;
-      }
-      if (collapseTimer !== null) {
-        window.clearTimeout(collapseTimer);
-        collapseTimer = null;
       }
       shownWorkID = work.id;
       compact = true;
@@ -349,7 +376,8 @@
       titleEl.textContent = work.title;
     }
     if (authorEl) {
-      authorEl.textContent = work.author || '';
+      authorEl.textContent = '';
+      authorEl.hidden = true;
     }
     if (scaleEl) {
       renderScale(scaleEl, work);
@@ -424,13 +452,6 @@
     title.textContent = work.position + '. ' + work.title;
     wrap.appendChild(title);
 
-    if (work.author) {
-      var author = document.createElement('div');
-      author.className = 'voting-panel-work-author';
-      author.textContent = work.author;
-      wrap.appendChild(author);
-    }
-
     if (work.screenshot && /^https?:\/\//i.test(work.screenshot)) {
       var screenshot = document.createElement('img');
       screenshot.className = 'voting-panel-screenshot';
@@ -504,21 +525,6 @@
 
   // --- Voting --------------------------------------------------------------
 
-  function scheduleMobileCollapse() {
-    if (collapseTimer !== null) {
-      window.clearTimeout(collapseTimer);
-      collapseTimer = null;
-    }
-    if (!isMobile()) {
-      return;
-    }
-    collapseTimer = window.setTimeout(function () {
-      collapseTimer = null;
-      compact = true;
-      applyCompact();
-    }, 1000);
-  }
-
   function clearUser() {
     user = null;
     myVotes = {};
@@ -591,9 +597,10 @@
         myVotes[work.id] = target;
       }
       updatePill(work);
+      dismissedWork = work.id;
+      cancelAnnouncement();
       pendingWorkID = null;
       renderAll();
-      scheduleMobileCollapse();
     }).catch(function () {
       pendingWorkID = null;
       renderAll();
@@ -659,6 +666,19 @@
     var userChanged = nextUserKey !== lastUserKey;
     var open = !!(votingState && votingState.open);
 
+    if (!stateInitialized) {
+      stateInitialized = true;
+      var initialWork = currentWork();
+      shownWorkID = initialWork ? initialWork.id : null;
+      dismissedWork = initialWork ? initialWork.id : null;
+      var initialAnnouncement = votingState && (votingState.coming || votingState.end);
+      if (initialAnnouncement) {
+        var initialType = votingState.coming ? 'coming' : 'end';
+        seenAnnouncements[initialType + '|' + initialAnnouncement.title + '|'
+          + (initialAnnouncement.description || '')] = true;
+      }
+    }
+
     user = nextUser;
     if (!open) {
       dismissedWork = null;
@@ -683,7 +703,7 @@
       window.clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (document.hidden) {
+    if (!forceVisible && document.hidden) {
       return;
     }
     pollTimer = window.setTimeout(poll, pollMs);
@@ -694,7 +714,7 @@
       window.clearTimeout(pollTimer);
       pollTimer = null;
     }
-    if (document.hidden || polling) {
+    if ((!forceVisible && document.hidden) || polling) {
       return;
     }
     polling = true;
@@ -877,9 +897,7 @@
         if (key) {
           seenAnnouncements[key] = true;
         }
-        var work = votingState && votingState.works
-          ? votingState.works[0]
-          : null;
+        var work = currentWork();
         if (work && String(dismissedWork) !== String(work.id)) {
           renderPopup();
         } else {
@@ -887,9 +905,7 @@
         }
         return;
       }
-      var current = votingState && votingState.works
-        ? votingState.works[0]
-        : null;
+      var current = currentWork();
       if (current) {
         dismissedWork = current.id;
       }
@@ -901,10 +917,6 @@
   function expandCard() {
     if (!isMobile()) {
       return;
-    }
-    if (collapseTimer !== null) {
-      window.clearTimeout(collapseTimer);
-      collapseTimer = null;
     }
     compact = false;
     applyCompact();

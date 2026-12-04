@@ -110,14 +110,14 @@ function votingStatePayload($payload): ?array {
         if (!isset($work['title']) || !is_string($work['title'])) {
             return null;
         }
-        $author = $work['author'] ?? '';
-        if (!is_string($author)) {
-            return null;
-        }
         if (!isset($work['competitionTitle']) || !is_string($work['competitionTitle'])) {
             return null;
         }
         if (!isset($work['position']) || !is_int($work['position'])) {
+            return null;
+        }
+        $startedAt = $work['startedAt'] ?? 0;
+        if (!is_int($startedAt)) {
             return null;
         }
         $screenshot = $work['screenshot'] ?? '';
@@ -141,9 +141,9 @@ function votingStatePayload($payload): ?array {
         $works[] = array(
             'id' => $id,
             'title' => $work['title'],
-            'author' => $author,
             'competitionTitle' => $work['competitionTitle'],
             'position' => $work['position'],
+            'startedAt' => $startedAt,
             'screenshot' => $screenshot,
             'options' => $cleanOptions,
         );

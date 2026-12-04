@@ -37,9 +37,10 @@ assert_same('request body with extras', '{"action":"vote","alias":"demo","ts":1,
     votingRequestBody('vote', 'demo', 0, 1, ['workID'=>9,'vote'=>7]));
 
 $normalized = votingStatePayload(['open'=>true,'category'=>'Demo','coming'=>null,'end'=>null,
-    'works'=>[['id'=>1,'title'=>'A','author'=>'B','competitionTitle'=>'Demo','position'=>1,
-    'screenshot'=>'https://e/1.png','options'=>[1,10]]]]);
+    'works'=>[['id'=>1,'title'=>'A','competitionTitle'=>'Demo','position'=>1,
+    'startedAt'=>123,'screenshot'=>'https://e/1.png','options'=>[1,10]]]]);
 assert_same('state work title', 'A', $normalized['works'][0]['title']);
+assert_same('state work startedAt', 123, $normalized['works'][0]['startedAt']);
 assert_same('bad state', null, votingStatePayload(['open'=>true,'works'=>'no']));
 assert_same('votes', [1 => 7], votingVotesPayload(['voted'=>['1'=>7]]));
 

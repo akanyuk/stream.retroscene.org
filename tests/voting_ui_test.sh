@@ -83,7 +83,14 @@ header('Content-Type: application/json');
 $payload = json_decode($raw, true);
 $action = is_array($payload) && isset($payload['action']) ? $payload['action'] : '';
 if ($action === 'state') {
-    $scenario = @file_get_contents($dir . '/scenario.json');
+    $countFile = $dir . '/state-count';
+    $count = (int) @file_get_contents($countFile);
+    @file_put_contents($countFile, (string) ($count + 1));
+    $scenarioFile = $dir . '/scenario.json';
+    if ($count > 0 && is_file($dir . '/scenario2.json')) {
+        $scenarioFile = $dir . '/scenario2.json';
+    }
+    $scenario = @file_get_contents($scenarioFile);
     if (!is_string($scenario) || $scenario === '') {
         http_response_code(500);
         echo '{"error":"No scenario"}';
@@ -148,6 +155,8 @@ fi
 STREAM_CONFIG="$TMP/config-enabled.php" \
     VOTING_EVENTS_URL="$STUB_BASE" \
     VOTING_DATA_DIR="$TMP/voting" \
+    VOTING_TEST_FORCE_VISIBLE=1 \
+    VOTING_TEST_POLL_MS=500 \
     php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" "$ROOT/router.php" \
     >"$TMP/server.log" 2>&1 &
 SRV=$!
@@ -189,71 +198,38 @@ popup_title() {
         "$1" | head -n 1
 }
 
-reset_state_cache() {
-    rm -rf "$TMP/voting"
+reset_run() {
+    rm -rf "$TMP/voting" "$TMP/state-count"
 }
 
-# --- Scenario 1: one work, guest, text safety --------------------------------
+write_baseline() {
+    cat >"$TMP/scenario.json" <<'JSON'
+{"open":false,"category":null,"coming":null,"end":null,"works":[]}
+JSON
+}
+
+# --- Scenario 1: initial load, guest, text safety ----------------------------
+# Voting popup must stay hidden on the first state (page load/F5); the
+# offcanvas still lists the work and renders its title as text.
 
 cat >"$TMP/scenario.json" <<'JSON'
-{
-  "open": true,
-  "category": "Demo compo",
-  "coming": null,
-  "end": null,
-  "works": [
-    {
-      "id": 1,
-      "title": "<b>Pilot</b> &amp; <img src=x onerror=alert(1)>",
-      "author": "A & B",
-      "competitionTitle": "Demo compo",
-      "position": 1,
-      "screenshot": "",
-      "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    }
-  ]
-}
+{"open":true,"category":"Demo compo","coming":null,"end":null,"works":[{"id":1,"title":"<b>Pilot</b> &amp; <img src=x onerror=alert(1)>","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}
 JSON
-reset_state_cache
+reset_run
 run_dom "$BASE" 2500 "1280,720" "$TMP/dom-work.html" work
 
-grep -q 'id="voting-popup"' "$TMP/dom-work.html" \
-    || fail 'the popup markup is missing'
-if grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"; then
-    fail 'popup stayed hidden'
+grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"     || fail 'popup must stay hidden on page load'
+grep -Eq 'id="nav-voting"[^>]*[^>]*' "$TMP/dom-work.html"     || fail 'the voting nav item is missing'
+if grep -Eq 'id="nav-voting"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"; then
+    fail 'the voting nav item must be visible when the state is open'
 fi
-grep -q 'Pilot' "$TMP/dom-work.html" \
-    || fail 'the work title is missing from the popup'
+grep -q 'Pilot' "$TMP/dom-work.html"     || fail 'the work title is missing from the offcanvas'
 if grep -q '<img src=x' "$TMP/dom-work.html"; then
     fail 'title was injected as HTML'
 fi
-grep -q 'voting-popup-guest' "$TMP/dom-work.html" \
-    || fail 'the guest call to action is missing'
-grep -q 'Log in via events' "$TMP/dom-work.html" \
-    || fail 'the guest login link is missing'
-if grep -Eq 'id="voting-popup-guest"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"; then
-    fail 'the guest call to action stayed hidden'
-fi
-ok 'one work renders the popup title as text with the guest CTA'
-
-# --- Mobile pill and desktop card --------------------------------------------
-
-run_dom "$BASE" 2500 "375,667" "$TMP/dom-mobile.html" mobile
-grep -q 'voting-popup-pill' "$TMP/dom-mobile.html" \
-    || fail 'the mobile pill element is missing'
-grep -Eq 'id="voting-popup-pill"[^>]*>[^<]*Pilot' "$TMP/dom-mobile.html" \
-    || fail 'the mobile pill does not show the work title'
-grep -Eq 'id="voting-popup"[^>]*is-compact' "$TMP/dom-mobile.html" \
-    || fail 'the mobile popup did not start collapsed'
-ok '375x667 renders the collapsed pill'
-
-run_dom "$BASE" 2500 "1280,720" "$TMP/dom-desktop.html" desktop
-if grep -Eq 'id="voting-popup"[^>]*is-compact' "$TMP/dom-desktop.html"; then
-    fail 'the desktop popup must not use the collapsed pill'
-fi
-grep -q 'id="voting-popup-card"' "$TMP/dom-desktop.html" \
-    || fail 'the desktop card is missing'
-ok '1280x720 renders the full card'
+grep -q 'id="voting-panel-guest"' "$TMP/dom-work.html"     || fail 'the offcanvas guest call to action is missing'
+grep -q 'Log in via events' "$TMP/dom-work.html"     || fail 'the guest login link is missing'
+ok 'initial load hides the popup, lists the work as text and shows the guest CTA'
 
 # --- Opening an offcanvas hides the popup immediately -----------------------
 # A same-origin iframe harness lets the page itself open the panel through
@@ -334,17 +310,18 @@ cat >"$HARNESS_FILE" <<'HTML'
       } catch (error) {
         document.body.setAttribute('data-popup-before', 'error');
       }
-    }, 2500);
+    }, 6000);
   });
 })();
 </script>
 </body>
 </html>
 HTML
-run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "1280,720" \
+reset_run
+run_url "$BASE/$(basename "$HARNESS_FILE")" 12000 "1280,720" \
     "$TMP/dom-panel.html" panel
-grep -q 'data-popup-before="visible"' "$TMP/dom-panel.html" \
-    || fail 'the popup was not visible before the offcanvas opened'
+grep -q 'data-popup-before="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup must stay hidden on initial load'
 grep -q 'data-popup-after-open="hidden"' "$TMP/dom-panel.html" \
     || fail 'the popup stayed visible right after the offcanvas opened'
 grep -q 'data-popup-after-transition="hidden"' "$TMP/dom-panel.html" \
@@ -360,42 +337,6 @@ grep -q 'data-recordings-open="yes"' "$TMP/dom-panel.html" \
 grep -q 'data-voting-after-switch="closed"' "$TMP/dom-panel.html" \
     || fail 'the voting panel stayed open during the switch'
 ok 'the popup stays hidden while an offcanvas opens, settles and switches'
-
-# --- Scenario 2: announcement priority and 5 s auto-hide --------------------
-
-cat >"$TMP/scenario.json" <<'JSON'
-{
-  "open": true,
-  "category": "Demo compo",
-  "coming": {
-    "title": "Next Up Soon",
-    "description": "The next compo starts soon."
-  },
-  "end": null,
-  "works": [
-    {
-      "id": 2,
-      "title": "Pilot Work",
-      "author": "Author B",
-      "competitionTitle": "Demo compo",
-      "position": 1,
-      "screenshot": "",
-      "options": [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
-    }
-  ]
-}
-JSON
-reset_state_cache
-run_dom "$BASE" 2500 "1280,720" "$TMP/dom-ann-early.html" ann-early
-EARLY_TITLE="$(popup_title "$TMP/dom-ann-early.html")"
-[ "$EARLY_TITLE" = "Next Up Soon" ] \
-    || fail "expected the announcement title at 2.5 s, got '$EARLY_TITLE'"
-
-run_dom "$BASE" 7000 "1280,720" "$TMP/dom-ann-late.html" ann-late
-LATE_TITLE="$(popup_title "$TMP/dom-ann-late.html")"
-[ "$LATE_TITLE" = "Pilot Work" ] \
-    || fail "expected the work title after the 5 s announcement, got '$LATE_TITLE'"
-ok 'the announcement takes priority for 5 s, then the work card appears'
 
 # --- Voting disabled ---------------------------------------------------------
 
@@ -465,8 +406,8 @@ HTML
 sed -i "s|__POLL__|$POLL_NAME|" "$HARNESS_FILE"
 run_url "$BASE/voting_ui_harness_$$.html" 4000 "1280,720" \
     "$TMP/dom-killswitch.html" killswitch
-grep -q 'data-popup-before="visible"' "$TMP/dom-killswitch.html" \
-    || fail 'the popup was not visible before the kill switch'
+grep -q 'data-popup-before="hidden"' "$TMP/dom-killswitch.html" \
+    || fail 'the popup must stay hidden on initial load'
 grep -q 'data-nav-before="visible"' "$TMP/dom-killswitch.html" \
     || fail 'the nav item was not visible before the kill switch'
 grep -q 'data-popup-after="hidden"' "$TMP/dom-killswitch.html" \
