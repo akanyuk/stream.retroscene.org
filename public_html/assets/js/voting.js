@@ -736,7 +736,16 @@
     } else if (target === recordingsPanel) {
       hidePanel(panel);
     }
-    renderPopup();
+    // Bootstrap dispatches show.bs.offcanvas before adding .showing/.show, so
+    // renderPopup() cannot see the open panel yet. Hide directly and stop the
+    // announcement; an announcement already on screen counts as seen, while a
+    // new one that arrives while the panel is open still gets its turn after
+    // the panel closes.
+    if (announcementActive && announcementKey) {
+      seenAnnouncements[announcementKey] = true;
+    }
+    hidePopup();
+    cancelAnnouncement();
   });
 
   document.addEventListener('hidden.bs.offcanvas', function () {
@@ -761,6 +770,22 @@
   document.addEventListener('fullscreenchange', function () {
     renderPopup();
   });
+
+  // live.js updates body[data-viewing] from its own popstate handler, so a
+  // history navigation between live and a recording must re-check the popup
+  // even though no stream status event fires.
+  window.addEventListener('popstate', function () {
+    renderPopup();
+  });
+
+  if (window.MutationObserver) {
+    new MutationObserver(function () {
+      renderPopup();
+    }).observe(document.body, {
+      attributes: true,
+      attributeFilter: ['data-viewing']
+    });
+  }
 
   window.addEventListener('stream-status', function () {
     renderPopup();

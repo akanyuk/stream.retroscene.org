@@ -21,6 +21,7 @@ STUB_SRV=""
 DISABLED_SRV=""
 HLS_FILE="$ROOT/public_html/hls/main.m3u8"
 HLS_CREATED=0
+HARNESS_FILE="$ROOT/public_html/voting_ui_harness_$$.html"
 cleanup() {
     for pid in "$SRV" "$STUB_SRV" "$DISABLED_SRV"; do
         if [ -n "$pid" ]; then
@@ -32,6 +33,7 @@ cleanup() {
         rm -f "$HLS_FILE"
         rmdir "$ROOT/public_html/hls" 2>/dev/null || true
     fi
+    rm -f "$HARNESS_FILE"
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -141,8 +143,8 @@ for _ in $(seq 1 100); do
     sleep 0.05
 done
 
-run_dom() {
-    local base="$1"
+run_url() {
+    local url="$1"
     local budget="$2"
     local size="$3"
     local out="$4"
@@ -150,8 +152,12 @@ run_dom() {
     timeout -k 5 60 "$CHROMIUM" --headless=new --no-sandbox --disable-gpu \
         --disable-dev-shm-usage --no-first-run --no-default-browser-check \
         --user-data-dir="$TMP/profile-$tag" --window-size="$size" \
-        --virtual-time-budget="$budget" --dump-dom "$base/" \
+        --virtual-time-budget="$budget" --dump-dom "$url" \
         >"$out" 2>"$TMP/chrome-$tag.log"
+}
+
+run_dom() {
+    run_url "$1/" "$2" "$3" "$4" "$5"
 }
 
 popup_title() {
@@ -222,6 +228,57 @@ fi
 grep -q 'id="voting-popup-card"' "$TMP/dom-desktop.html" \
     || fail 'the desktop card is missing'
 ok '1280x720 renders the full card'
+
+# --- Opening an offcanvas hides the popup immediately -----------------------
+# A same-origin iframe harness lets the page itself open the panel through
+# Bootstrap, so the --dump-dom run can observe the state right after the
+# show.bs.offcanvas event (Bootstrap fires it before adding .show).
+cat >"$HARNESS_FILE" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voting panel harness</title></head>
+<body data-popup-before="unknown" data-popup-after="unknown">
+<iframe id="voting-frame" src="/" width="1280" height="720"></iframe>
+<script>
+(function () {
+  var frame = document.getElementById('voting-frame');
+  frame.addEventListener('load', function () {
+    window.setTimeout(function () {
+      try {
+        var doc = frame.contentDocument;
+        var win = frame.contentWindow;
+        var popup = doc.getElementById('voting-popup');
+        var panel = doc.getElementById('votingPanel');
+        if (!popup || !panel || !win.bootstrap) {
+          document.body.setAttribute('data-popup-before', 'missing');
+          return;
+        }
+        document.body.setAttribute(
+          'data-popup-before', popup.hidden ? 'hidden' : 'visible'
+        );
+        win.bootstrap.Offcanvas.getOrCreateInstance(panel).show();
+        window.setTimeout(function () {
+          document.body.setAttribute(
+            'data-popup-after', popup.hidden ? 'hidden' : 'visible'
+          );
+        }, 100);
+      } catch (error) {
+        document.body.setAttribute('data-popup-before', 'error');
+      }
+    }, 2500);
+  });
+})();
+</script>
+</body>
+</html>
+HTML
+run_url "$BASE/$(basename "$HARNESS_FILE")" 6000 "1280,720" \
+    "$TMP/dom-panel.html" panel
+grep -q 'data-popup-before="visible"' "$TMP/dom-panel.html" \
+    || fail 'the popup was not visible before the offcanvas opened'
+grep -q 'data-popup-after="hidden"' "$TMP/dom-panel.html" \
+    || fail 'the popup stayed visible when the offcanvas opened'
+ok 'opening the offcanvas hides the popup immediately'
 
 # --- Scenario 2: announcement priority and 5 s auto-hide --------------------
 
