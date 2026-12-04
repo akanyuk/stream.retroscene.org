@@ -14,6 +14,9 @@ return array(
         'gameTitle' => 'ZEPPELIN RUN',
         // Timezone for the daily game board reset (any PHP timezone identifier).
         'gameDayTimezone' => 'Europe/Moscow',
+        // events live voting: event alias and a stream-side kill switch.
+        'votingEventAlias' => '',
+        'votingEnabled' => true,
         'chatEnabled' => false,
         'chatSsoSecret' => '',
         // Partial admin role: Recordings, Chat and Game, with read-only Branding.
