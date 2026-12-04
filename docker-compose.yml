@@ -13,6 +13,13 @@ services:
   php:
     build:
       context: ./docker/php
+    environment:
+      # Local events.retroscene.org runs on host port 80; a container cannot
+      # reach it as http://localhost (that is this container). The browser
+      # still uses chatEventsUrl=http://localhost for SSO/CORS.
+      VOTING_EVENTS_URL: http://host.docker.internal
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     volumes:
       - ${WWW_ROOT}:/opt/www
   stream:

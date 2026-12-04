@@ -168,6 +168,7 @@ case '':
         }
         $result = votingPostEvents($eventsUrl, $body, $ssoSecret);
         if ($result === null || $result['status'] !== 200) {
+            error_log('live voting upstream failed: '.($result === null ? 'no response' : 'status '.$result['status']).' url='.$eventsUrl);
             return null;
         }
         return votingStatePayload($result['data']);
