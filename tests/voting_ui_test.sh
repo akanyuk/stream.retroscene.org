@@ -26,6 +26,8 @@ POLL_NAME="voting_ui_poll_$$.php"
 POLL_FILE="$ROOT/public_html/$POLL_NAME"
 FLIP_NAME="voting_ui_flip_$$.php"
 FLIP_FILE="$ROOT/public_html/$FLIP_NAME"
+VOTE_NAME="voting_ui_vote_$$.php"
+VOTE_FILE="$ROOT/public_html/$VOTE_NAME"
 cleanup() {
     for pid in "$SRV" "$STUB_SRV" "$DISABLED_SRV"; do
         if [ -n "$pid" ]; then
@@ -37,7 +39,7 @@ cleanup() {
         rm -f "$HLS_FILE"
         rmdir "$ROOT/public_html/hls" 2>/dev/null || true
     fi
-    rm -f "$HARNESS_FILE" "$POLL_FILE" "$FLIP_FILE"
+    rm -f "$HARNESS_FILE" "$POLL_FILE" "$FLIP_FILE" "$VOTE_FILE"
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -430,8 +432,12 @@ cat >"$HARNESS_FILE" <<'HTML'
         var win = frame.contentWindow;
         var popup = doc.getElementById('voting-popup');
         var title = doc.getElementById('voting-popup-title');
+        if (!popup || !title) {
+          document.body.setAttribute('data-popup-before', 'missing');
+          return;
+        }
         var close = popup.querySelector('.voting-popup-close');
-        if (!popup || !title || !close) {
+        if (!close) {
           document.body.setAttribute('data-popup-before', 'missing');
           return;
         }
@@ -488,6 +494,223 @@ grep -q 'data-popup-after-change="visible"' "$TMP/dom-close.html" \
 grep -q 'data-title-after-change="Second Pilot"' "$TMP/dom-close.html" \
     || fail 'the reopened card has the old title'
 ok 'close hides the card and a new current reopens it'
+
+# --- An optimistic vote closes the card, a failure toasts, focus syncs mine --
+# A same-origin harness runs the real voting.js against a test endpoint that
+# answers state with a signed-in viewer, mine with the viewer's votes and a
+# 503 for the first vote. The popup must disappear on the click itself, the
+# toast must explain the failure, a window focus must re-fetch mine, and a
+# panel vote (after the endpoint stops failing) must record the returned vote.
+cat >"$VOTE_FILE" <<'PHP'
+<?php
+$dir = '__VOTEDIR__';
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+
+function votingHarnessCount($dir, $name) {
+    $file = $dir . '/' . $name;
+    $count = (int) @file_get_contents($file);
+    @file_put_contents($file, (string) ($count + 1));
+    return $count + 1;
+}
+
+$action = isset($_GET['action']) ? $_GET['action'] : '';
+
+if ($action === 'mine') {
+    votingHarnessCount($dir, 'mine-count');
+    echo '{"ok":true,"voted":{"1":3}}';
+    exit;
+}
+
+if ($action === 'vote') {
+    votingHarnessCount($dir, 'vote-count');
+    if (is_file($dir . '/vote-fail')) {
+        http_response_code(503);
+        echo '{"error":"unavailable"}';
+        exit;
+    }
+    $input = json_decode(file_get_contents('php://input'), true);
+    $workID = is_array($input) && isset($input['workID'])
+        ? (string) $input['workID']
+        : '';
+    $vote = is_array($input) && isset($input['vote']) ? (int) $input['vote'] : 0;
+    if (!ctype_digit($workID) || $vote < 0) {
+        http_response_code(400);
+        echo '{"error":"Invalid request"}';
+        exit;
+    }
+    echo '{"ok":true,"voted":{"' . $workID . '":' . $vote . '}}';
+    exit;
+}
+
+if ($action === 'counts') {
+    echo json_encode(array(
+        'mine' => (int) @file_get_contents($dir . '/mine-count'),
+        'vote' => (int) @file_get_contents($dir . '/vote-count'),
+    ));
+    exit;
+}
+
+if ($action === 'unfail') {
+    @unlink($dir . '/vote-fail');
+    echo '{"ok":true}';
+    exit;
+}
+
+echo '{"enabled":true,"open":true,"stale":false,"user":{"name":"Pilot"},"state":{'
+    . '"open":true,"category":"Demo","current":1,"coming":null,"end":null,"works":['
+    . '{"id":1,"title":"Pilot One","startedAt":100,"competitionTitle":"Demo",'
+    . '"position":1,"screenshot":"","options":[1,2,3,4,5]},'
+    . '{"id":2,"title":"Pilot Two","startedAt":200,"competitionTitle":"Demo",'
+    . '"position":2,"screenshot":"","options":[1,2,3,4,5]}]}}';
+PHP
+sed -i "s|__VOTEDIR__|$TMP|" "$VOTE_FILE"
+: >"$TMP/vote-fail"
+
+cat >"$HARNESS_FILE" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voting sync harness</title></head>
+<body data-popup-before="unknown" data-popup-after-click="unknown"
+      data-toast-visible="unknown" data-toast-text="unknown"
+      data-mine-before="unknown" data-mine-after="unknown"
+      data-panel-pressed="unknown">
+<div id="nav-voting" hidden></div>
+<div id="votingPanel">
+  <div id="voting-panel-note"></div>
+  <div id="voting-panel-list"></div>
+  <div id="voting-panel-guest" hidden></div>
+</div>
+<div id="recordingsPanel"></div>
+<div id="offline-panel" hidden></div>
+<div id="voting-toast" class="voting-toast" role="status" aria-live="polite" hidden></div>
+<div id="voting-popup" hidden>
+  <div id="voting-popup-card">
+    <div id="voting-popup-category" hidden></div>
+    <button type="button" class="voting-popup-close"></button>
+    <div id="voting-popup-pill"></div>
+    <div id="voting-popup-title"></div>
+    <div id="voting-popup-author"></div>
+    <div id="voting-popup-scale"></div>
+    <div id="voting-popup-more" hidden></div>
+    <div id="voting-popup-status"></div>
+    <div id="voting-popup-guest" hidden></div>
+  </div>
+</div>
+<script>
+window.streamIsOnline = true;
+window.streamVoting = {
+  enabled: true,
+  stateUrl: '/__VOTE__',
+  ssoUrl: '',
+  pollMs: 60000,
+  forceVisible: true
+};
+</script>
+<script src="/assets/js/voting.js"></script>
+<script>
+(function () {
+  var endpoint = '/__VOTE__';
+
+  function set(name, value) {
+    document.body.setAttribute(name, value);
+  }
+
+  function visible(el) {
+    return el.hidden ? 'hidden' : 'visible';
+  }
+
+  function wait(ms) {
+    return new Promise(function (resolve) {
+      window.setTimeout(resolve, ms);
+    });
+  }
+
+  function counts() {
+    return fetch(endpoint + '?action=counts', { cache: 'no-store' })
+      .then(function (response) {
+        return response.json();
+      });
+  }
+
+  window.setTimeout(function () {
+    var popup = document.getElementById('voting-popup');
+    var toast = document.getElementById('voting-toast');
+    set('data-popup-before', visible(popup));
+    var button = popup.querySelector(
+      '#voting-popup-scale button[data-vote="5"]'
+    );
+    var mineBefore = 0;
+    counts().then(function (start) {
+      mineBefore = start.mine;
+      set('data-mine-before', String(mineBefore));
+      if (!button) {
+        set('data-popup-after-click', 'missing');
+        return null;
+      }
+      button.click();
+      // The optimistic close happens in the click itself, before the request.
+      set('data-popup-after-click', visible(popup));
+      return wait(400);
+    }).then(function () {
+      set('data-toast-visible', toast.hidden ? 'no' : 'yes');
+      set('data-toast-text', toast.textContent);
+      window.dispatchEvent(new Event('focus'));
+      return wait(400);
+    }).then(counts).then(function (after) {
+      set('data-mine-after', String(after.mine));
+      return fetch(endpoint + '?action=unfail', { cache: 'no-store' });
+    }).then(function () {
+      var panelButton = document.querySelector(
+        '#voting-panel-list .voting-panel-scale'
+        + ' button[data-work-id="2"][data-vote="4"]'
+      );
+      if (!panelButton) {
+        set('data-panel-pressed', 'missing');
+        return null;
+      }
+      panelButton.click();
+      return wait(400);
+    }).then(function () {
+      var pressed = document.querySelector(
+        '#voting-panel-list .voting-panel-scale'
+        + ' button[data-work-id="2"][aria-pressed="true"]'
+      );
+      set('data-panel-pressed', pressed
+        ? pressed.getAttribute('data-vote')
+        : 'none');
+    }).catch(function () {
+      set('data-popup-before', 'error');
+    });
+  }, 800);
+})();
+</script>
+</body>
+</html>
+HTML
+sed -i "s|__VOTE__|$VOTE_NAME|" "$HARNESS_FILE"
+rm -f "$TMP/mine-count" "$TMP/vote-count"
+run_url "$BASE/$(basename "$HARNESS_FILE")" 12000 "1280,720" \
+    "$TMP/dom-vote.html" vote
+grep -q 'data-popup-before="visible"' "$TMP/dom-vote.html" \
+    || fail 'the popup must show the current work before the vote'
+grep -q 'data-popup-after-click="hidden"' "$TMP/dom-vote.html" \
+    || fail 'the popup did not close optimistically on the vote click'
+grep -q 'data-toast-visible="yes"' "$TMP/dom-vote.html" \
+    || fail 'a failed vote did not show the toast'
+grep -q 'data-toast-text="Vote failed. Try again."' "$TMP/dom-vote.html" \
+    || fail 'the failure toast has the wrong text'
+mine_before="$(grep -o 'data-mine-before="[0-9]*"' "$TMP/dom-vote.html" \
+    | head -n 1 | cut -d'"' -f2)"
+mine_after="$(grep -o 'data-mine-after="[0-9]*"' "$TMP/dom-vote.html" \
+    | head -n 1 | cut -d'"' -f2)"
+test -n "$mine_before" || fail 'the mine call count before focus is missing'
+test -n "$mine_after" || fail 'the mine call count after focus is missing'
+test "$mine_after" -gt "$mine_before" \
+    || fail "window.focus() did not refresh mine ($mine_before -> $mine_after)"
+grep -q 'data-panel-pressed="4"' "$TMP/dom-vote.html" \
+    || fail 'a panel vote did not record the vote returned by the server'
+ok 'a vote closes the popup optimistically, failure toasts and focus syncs mine'
 
 # --- Voting disabled ---------------------------------------------------------
 

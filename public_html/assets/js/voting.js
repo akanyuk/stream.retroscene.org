@@ -60,6 +60,9 @@
   var compact = false;
   var shownWorkID = null;
   var lastCurrentId = null;
+  var lastMineAt = 0;
+  var mineInFlight = false;
+  var mineSeq = 0;
 
   var announcementKey = null;
   var announcementActive = false;
@@ -89,6 +92,29 @@
     if (statusEl) {
       statusEl.textContent = text || '';
     }
+  }
+
+  var toastEl = document.getElementById('voting-toast');
+  var toastTimer = null;
+  var toastMs = 4000;
+
+  // One message at a time: a new toast replaces the visible one and restarts
+  // the timer. Absent markup simply turns the toast off.
+  function showToast(text) {
+    if (!toastEl) {
+      return;
+    }
+    if (toastTimer !== null) {
+      window.clearTimeout(toastTimer);
+      toastTimer = null;
+    }
+    toastEl.textContent = text || '';
+    toastEl.hidden = false;
+    toastTimer = window.setTimeout(function () {
+      toastTimer = null;
+      toastEl.hidden = true;
+      toastEl.textContent = '';
+    }, toastMs);
   }
 
   // The compact pill shows the work title, the viewer's own vote and a
@@ -269,7 +295,7 @@
     nav.hidden = !(votingState && votingState.open);
   }
 
-  function renderScale(container, work) {
+  function renderScale(container, work, source) {
     clearNode(container);
     if (!user || !work.options || !work.options.length) {
       container.hidden = true;
@@ -298,7 +324,7 @@
       }
       button.disabled = disabled;
       button.addEventListener('click', function () {
-        castVote(work, value);
+        castVote(work, value, source);
       });
       container.appendChild(button);
     });
@@ -412,7 +438,7 @@
       authorEl.hidden = true;
     }
     if (scaleEl) {
-      renderScale(scaleEl, work);
+      renderScale(scaleEl, work, 'popup');
     }
     if (guestEl) {
       guestEl.hidden = !!user;
@@ -507,7 +533,7 @@
     if (user && work.options && work.options.length) {
       var scale = document.createElement('div');
       scale.className = 'voting-panel-scale';
-      renderScale(scale, work);
+      renderScale(scale, work, 'panel');
       wrap.appendChild(scale);
     }
     panelList.appendChild(wrap);
@@ -538,7 +564,11 @@
       }
     }
 
-    if (votingState.coming) {
+    // A work on stage owns the panel too: a malformed state carrying both a
+    // current work and a plaque must not show the plaque next to it.
+    var showPlaques = currentWork() === null;
+
+    if (showPlaques && votingState.coming) {
       appendPlaqueBlock('COMING UP');
     }
 
@@ -547,11 +577,12 @@
     });
     works.forEach(appendWorkBlock);
 
-    if (votingState.end) {
+    if (showPlaques && votingState.end) {
       appendPlaqueBlock('COMPO END');
     }
 
-    if (!works.length && !votingState.coming && !votingState.end) {
+    if (!works.length && showPlaques && !votingState.coming
+      && !votingState.end) {
       var empty = document.createElement('p');
       empty.className = 'voting-panel-empty';
       empty.textContent = 'No works to vote on yet.';
@@ -575,8 +606,8 @@
     renderAll();
   }
 
-  function castVote(work, value) {
-    if (pendingWorkID !== null) {
+  function castVote(work, value, source) {
+    if (pendingWorkID !== null || !user) {
       return;
     }
     var current = myVotes[work.id];
@@ -588,6 +619,16 @@
 
     pendingWorkID = work.id;
     setStatus('');
+    // The popup closes as soon as the vote is sent: the viewer has seen the
+    // card and does not need it again while the request is in flight. A panel
+    // vote only dismisses a card that shows the very same work.
+    if (source === 'popup') {
+      dismissedWork = work.id;
+      cancelAnnouncement();
+      hidePopup();
+    } else if (source === 'panel' && String(work.id) === currentId()) {
+      dismissedWork = work.id;
+    }
     renderAll();
 
     var url = stateUrl + (stateUrl.indexOf('?') === -1 ? '?' : '&')
@@ -613,7 +654,7 @@
     }).then(function (result) {
       if (result && result.unauthorized) {
         clearUser();
-        setStatus('Please log in to vote.');
+        showToast('Please log in to vote.');
         return;
       }
       var voted = result && result.voted && typeof result.voted === 'object'
@@ -639,20 +680,24 @@
         myVotes[work.id] = target;
       }
       updatePill(work);
-      dismissedWork = work.id;
-      cancelAnnouncement();
       pendingWorkID = null;
       renderAll();
     }).catch(function () {
       pendingWorkID = null;
+      showToast('Vote failed. Try again.');
       renderAll();
-      setStatus('Vote failed. Try again.');
     });
   }
 
   // --- State polling -------------------------------------------------------
 
   function fetchMyVotes(expectedKey) {
+    // A user switch may arrive while the previous session still has a mine
+    // request in flight; that request is discarded by the key check below,
+    // so this one must not be skipped for it.
+    var seq = ++mineSeq;
+    mineInFlight = true;
+    lastMineAt = Date.now();
     var url = stateUrl + (stateUrl.indexOf('?') === -1 ? '?' : '&')
       + 'action=mine';
     fetch(url, {
@@ -679,7 +724,27 @@
       }
       myVotes = normalizeVotes(data.voted);
       renderAll();
-    }).catch(function () {});
+    }).catch(function () {}).then(function () {
+      if (seq === mineSeq) {
+        mineInFlight = false;
+      }
+    });
+  }
+
+  // The viewer's own votes are never part of the shared state cache: they are
+  // fetched per session, on a trigger and at most every 15 seconds unless a
+  // trigger asks for a forced refresh.
+  function maybeRefreshMine(force) {
+    if (!user || !lastUserKey) {
+      return;
+    }
+    if (mineInFlight) {
+      return;
+    }
+    if (!force && lastMineAt && Date.now() - lastMineAt < 15000) {
+      return;
+    }
+    fetchMyVotes(lastUserKey);
   }
 
   function applyState(data) {
@@ -692,6 +757,8 @@
       dismissedWork = null;
       lastCurrentId = null;
       shownWorkID = null;
+      lastMineAt = 0;
+      mineInFlight = false;
       cancelAnnouncement();
       pruneSeenAnnouncements();
       closePanel();
@@ -716,7 +783,8 @@
     // A new work on stage is a fresh card: whatever the viewer dismissed
     // before no longer applies, and the popup starts in its initial shape.
     var nextCurrentId = currentId();
-    if (nextCurrentId !== lastCurrentId) {
+    var currentChanged = nextCurrentId !== lastCurrentId;
+    if (currentChanged) {
       lastCurrentId = nextCurrentId;
       dismissedWork = null;
       compact = isMobile();
@@ -734,9 +802,12 @@
     if (userChanged) {
       lastUserKey = nextUserKey;
       myVotes = {};
+      lastMineAt = 0;
       if (user) {
         fetchMyVotes(nextUserKey);
       }
+    } else if (currentChanged) {
+      maybeRefreshMine(true);
     }
 
     renderAll();
@@ -791,6 +862,7 @@
     }).then(function (data) {
       if (!data || !data.killSwitch) {
         applyState(data);
+        maybeRefreshMine(false);
       }
     }).catch(function () {
       // Keep the last good state; the next poll tries again.
@@ -845,6 +917,7 @@
     var target = event.target;
     if (target === panel) {
       hidePanel(recordingsPanel);
+      maybeRefreshMine(true);
     } else if (target === recordingsPanel) {
       hidePanel(panel);
     }
@@ -869,9 +942,14 @@
       return;
     }
     poll();
+    maybeRefreshMine(true);
     if (announcementActive) {
       resumeAnnouncement();
     }
+  });
+
+  window.addEventListener('focus', function () {
+    maybeRefreshMine(true);
   });
 
   document.addEventListener('fullscreenchange', function () {
