@@ -24,6 +24,8 @@ HLS_CREATED=0
 HARNESS_FILE="$ROOT/public_html/voting_ui_harness_$$.html"
 POLL_NAME="voting_ui_poll_$$.php"
 POLL_FILE="$ROOT/public_html/$POLL_NAME"
+FLIP_NAME="voting_ui_flip_$$.php"
+FLIP_FILE="$ROOT/public_html/$FLIP_NAME"
 cleanup() {
     for pid in "$SRV" "$STUB_SRV" "$DISABLED_SRV"; do
         if [ -n "$pid" ]; then
@@ -35,7 +37,7 @@ cleanup() {
         rm -f "$HLS_FILE"
         rmdir "$ROOT/public_html/hls" 2>/dev/null || true
     fi
-    rm -f "$HARNESS_FILE" "$POLL_FILE"
+    rm -f "$HARNESS_FILE" "$POLL_FILE" "$FLIP_FILE"
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -126,8 +128,8 @@ header('Content-Type: application/json');
 header('Cache-Control: no-store');
 if ($count < 1) {
     echo '{"enabled":true,"open":true,"stale":false,"user":null,"state":{'
-        . '"open":true,"category":"Demo compo","coming":null,"end":null,"works":[{'
-        . '"id":9,"title":"Kill Switch Work","author":"Author K",'
+        . '"open":true,"category":"Demo compo","current":9,"coming":null,"end":null,"works":[{'
+        . '"id":9,"title":"Kill Switch Work",'
         . '"competitionTitle":"Demo compo","position":1,"screenshot":"",'
         . '"options":[1,2,3,4,5,6,7,8,9,10]}]}}';
     exit;
@@ -209,16 +211,20 @@ JSON
 }
 
 # --- Scenario 1: initial load, guest, text safety ----------------------------
-# Voting popup must stay hidden on the first state (page load/F5); the
-# offcanvas still lists the work and renders its title as text.
+# A current work is on stage from the first state, so the popup shows it
+# immediately; the offcanvas still lists the work and renders its title as
+# text.
 
 cat >"$TMP/scenario.json" <<'JSON'
-{"open":true,"category":"Demo compo","coming":null,"end":null,"works":[{"id":1,"title":"<b>Pilot</b> &amp; <img src=x onerror=alert(1)>","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}
+{"open":true,"category":"Demo compo","coming":null,"end":null,"current":1,"works":[{"id":1,"title":"<b>Pilot</b> &amp; <img src=x onerror=alert(1)>","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}
 JSON
 reset_run
 run_dom "$BASE" 2500 "1280,720" "$TMP/dom-work.html" work
 
-grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"     || fail 'popup must stay hidden on page load'
+if grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"; then
+    fail 'popup must show the current work on page load'
+fi
+popup_title "$TMP/dom-work.html" | grep -q 'Pilot'     || fail 'the popup title is not the current work'
 grep -Eq 'id="nav-voting"[^>]*[^>]*' "$TMP/dom-work.html"     || fail 'the voting nav item is missing'
 if grep -Eq 'id="nav-voting"[^>]*[[:space:]]hidden' "$TMP/dom-work.html"; then
     fail 'the voting nav item must be visible when the state is open'
@@ -229,7 +235,7 @@ if grep -q '<img src=x' "$TMP/dom-work.html"; then
 fi
 grep -q 'id="voting-panel-guest"' "$TMP/dom-work.html"     || fail 'the offcanvas guest call to action is missing'
 grep -q 'Log in via events' "$TMP/dom-work.html"     || fail 'the guest login link is missing'
-ok 'initial load hides the popup, lists the work as text and shows the guest CTA'
+ok 'initial load shows the current work, lists it as text and shows the guest CTA'
 
 # --- Opening an offcanvas hides the popup immediately -----------------------
 # A same-origin iframe harness lets the page itself open the panel through
@@ -320,8 +326,8 @@ HTML
 reset_run
 run_url "$BASE/$(basename "$HARNESS_FILE")" 12000 "1280,720" \
     "$TMP/dom-panel.html" panel
-grep -q 'data-popup-before="hidden"' "$TMP/dom-panel.html" \
-    || fail 'the popup must stay hidden on initial load'
+grep -q 'data-popup-before="visible"' "$TMP/dom-panel.html" \
+    || fail 'the popup must show the current work before the offcanvas opens'
 grep -q 'data-popup-after-open="hidden"' "$TMP/dom-panel.html" \
     || fail 'the popup stayed visible right after the offcanvas opened'
 grep -q 'data-popup-after-transition="hidden"' "$TMP/dom-panel.html" \
@@ -337,6 +343,151 @@ grep -q 'data-recordings-open="yes"' "$TMP/dom-panel.html" \
 grep -q 'data-voting-after-switch="closed"' "$TMP/dom-panel.html" \
     || fail 'the voting panel stayed open during the switch'
 ok 'the popup stays hidden while an offcanvas opens, settles and switches'
+
+# --- No current work hides the popup ----------------------------------------
+# Works exist but none is on stage; the offcanvas lists them without a card.
+
+cat >"$TMP/scenario.json" <<'JSON'
+{"open":true,"category":"Demo compo","coming":null,"end":null,"current":null,"works":[{"id":1,"title":"Waiting Work","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}
+JSON
+reset_run
+run_dom "$BASE" 2500 "1280,720" "$TMP/dom-nocurrent.html" nocurrent
+grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-nocurrent.html" \
+    || fail 'popup must stay hidden when no work is current'
+grep -q 'Waiting Work' "$TMP/dom-nocurrent.html" \
+    || fail 'the offcanvas must still list the waiting work'
+ok 'no current work keeps the popup hidden'
+
+# --- A plaque shows on the first state --------------------------------------
+# The category is a small line and the title is fixed; the announcement strings
+# from events are not rendered.
+
+cat >"$TMP/scenario.json" <<'JSON'
+{"open":true,"category":"Demo compo","coming":{"title":"Secret soon","description":"hidden description"},"end":null,"current":null,"works":[]}
+JSON
+reset_run
+run_dom "$BASE" 2500 "1280,720" "$TMP/dom-plaque.html" plaque
+if grep -Eq 'id="voting-popup"[^>]*[[:space:]]hidden' "$TMP/dom-plaque.html"; then
+    fail 'popup must show a coming plaque on page load'
+fi
+if grep -Eq 'id="voting-popup-category"[^>]*[[:space:]]hidden' "$TMP/dom-plaque.html"; then
+    fail 'the plaque category line is hidden'
+fi
+grep -q '>Demo compo<' "$TMP/dom-plaque.html" \
+    || fail 'the plaque is missing the category text'
+pill_text="$(sed -n 's/.*<div id="voting-popup-pill"[^>]*>\([^<]*\)<\/div>.*/\1/p' \
+    "$TMP/dom-plaque.html" | head -n 1)"
+test "$pill_text" = "COMING UP" || fail "the plaque pill is not COMING UP (got $pill_text)"
+title_text="$(popup_title "$TMP/dom-plaque.html")"
+test "$title_text" = "COMING UP" || fail "the plaque title is not COMING UP (got $title_text)"
+if grep -q 'Secret soon' "$TMP/dom-plaque.html"; then
+    fail 'the announcement title leaked into the page'
+fi
+ok 'a coming plaque shows on the first state with the fixed label'
+
+# --- Close, then a current change reopens the card --------------------------
+# The iframe clicks the close button, verifies the card stays hidden, then
+# flips the stub to another current id; the next poll must show the new title.
+cat >"$FLIP_FILE" <<'PHP'
+<?php
+$scenario = '{"open":true,"category":"Demo compo","coming":null,"end":null,"current":2,"works":[{"id":1,"title":"First Pilot","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]},{"id":2,"title":"Second Pilot","startedAt":200,"competitionTitle":"Demo compo","position":2,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}';
+$state = json_decode($scenario, true);
+$cacheDir = '__TMPDIR__/voting';
+@mkdir($cacheDir, 0775, true);
+// Publish the new state to the stream cache too: the headless page runs
+// faster than the real-time cache TTL, so a poll would otherwise keep
+// returning the old state for the rest of the run.
+@file_put_contents($cacheDir . '/state.json', json_encode(array(
+    'alias' => 'demo',
+    'fetched_at' => time(),
+    'state' => $state,
+)));
+@file_put_contents('__TMPDIR__/scenario2.json', $scenario);
+header('Content-Type: application/json');
+echo '{"ok":true}';
+PHP
+sed -i "s|__TMPDIR__|$TMP|" "$FLIP_FILE"
+
+cat >"$HARNESS_FILE" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voting close harness</title></head>
+<body data-popup-before="unknown" data-popup-after-close="unknown"
+      data-popup-after-change="unknown" data-title-after-change="unknown">
+<iframe id="voting-frame" src="/" width="1280" height="720"></iframe>
+<script>
+(function () {
+  var frame = document.getElementById('voting-frame');
+
+  function state(popup) {
+    return popup.hidden ? 'hidden' : 'visible';
+  }
+
+  frame.addEventListener('load', function () {
+    window.setTimeout(function () {
+      try {
+        var doc = frame.contentDocument;
+        var win = frame.contentWindow;
+        var popup = doc.getElementById('voting-popup');
+        var title = doc.getElementById('voting-popup-title');
+        var close = popup.querySelector('.voting-popup-close');
+        if (!popup || !title || !close) {
+          document.body.setAttribute('data-popup-before', 'missing');
+          return;
+        }
+        document.body.setAttribute('data-popup-before', state(popup));
+        close.click();
+        window.setTimeout(function () {
+          document.body.setAttribute('data-popup-after-close', state(popup));
+          // Flip twice: a poll already in flight when the first call lands
+          // could otherwise republish the previous state in the cache.
+          win.fetch('/__FLIP__', { cache: 'no-store' }).catch(function () {
+            return null;
+          }).then(function () {
+            window.setTimeout(function () {
+              win.fetch('/__FLIP__', { cache: 'no-store' }).catch(function () {
+                return null;
+              }).then(function () {
+                window.setTimeout(function () {
+                  document.body.setAttribute(
+                    'data-popup-after-change', state(popup)
+                  );
+                  document.body.setAttribute(
+                    'data-title-after-change', title.textContent
+                  );
+                }, 1300);
+              });
+            }, 300);
+          });
+        }, 200);
+      } catch (error) {
+        document.body.setAttribute('data-popup-before', 'error');
+      }
+    }, 6000);
+  });
+})();
+</script>
+</body>
+</html>
+HTML
+sed -i "s|__FLIP__|$FLIP_NAME|" "$HARNESS_FILE"
+
+cat >"$TMP/scenario.json" <<'JSON'
+{"open":true,"category":"Demo compo","coming":null,"end":null,"current":1,"works":[{"id":1,"title":"First Pilot","startedAt":100,"competitionTitle":"Demo compo","position":1,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]},{"id":2,"title":"Second Pilot","startedAt":200,"competitionTitle":"Demo compo","position":2,"screenshot":"","options":[1,2,3,4,5,6,7,8,9,10]}]}
+JSON
+rm -f "$TMP/scenario2.json"
+reset_run
+run_url "$BASE/$(basename "$HARNESS_FILE")" 12000 "1280,720" \
+    "$TMP/dom-close.html" close
+grep -q 'data-popup-before="visible"' "$TMP/dom-close.html" \
+    || fail 'the popup must show the current work before the close click'
+grep -q 'data-popup-after-close="hidden"' "$TMP/dom-close.html" \
+    || fail 'the close button did not hide the current card'
+grep -q 'data-popup-after-change="visible"' "$TMP/dom-close.html" \
+    || fail 'the card did not reopen on the new current work'
+grep -q 'data-title-after-change="Second Pilot"' "$TMP/dom-close.html" \
+    || fail 'the reopened card has the old title'
+ok 'close hides the card and a new current reopens it'
 
 # --- Voting disabled ---------------------------------------------------------
 
@@ -406,8 +557,8 @@ HTML
 sed -i "s|__POLL__|$POLL_NAME|" "$HARNESS_FILE"
 run_url "$BASE/voting_ui_harness_$$.html" 4000 "1280,720" \
     "$TMP/dom-killswitch.html" killswitch
-grep -q 'data-popup-before="hidden"' "$TMP/dom-killswitch.html" \
-    || fail 'the popup must stay hidden on initial load'
+grep -q 'data-popup-before="visible"' "$TMP/dom-killswitch.html" \
+    || fail 'the popup must show the current work before the kill switch'
 grep -q 'data-nav-before="visible"' "$TMP/dom-killswitch.html" \
     || fail 'the nav item was not visible before the kill switch'
 grep -q 'data-popup-after="hidden"' "$TMP/dom-killswitch.html" \

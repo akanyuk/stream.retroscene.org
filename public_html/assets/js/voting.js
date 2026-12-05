@@ -26,6 +26,7 @@
   }
 
   var card = document.getElementById('voting-popup-card');
+  var categoryEl = document.getElementById('voting-popup-category');
   var pill = document.getElementById('voting-popup-pill');
   var titleEl = document.getElementById('voting-popup-title');
   var authorEl = document.getElementById('voting-popup-author');
@@ -58,7 +59,7 @@
   var polling = false;
   var compact = false;
   var shownWorkID = null;
-  var stateInitialized = false;
+  var lastCurrentId = null;
 
   var announcementKey = null;
   var announcementActive = false;
@@ -103,33 +104,27 @@
   }
 
   /**
-   * The current work is the one started last. Older APCu states have no
-   * startedAt, so the highest position (and then id) is the fallback.
+   * The current work is explicit in the state now. A null or unknown id means
+   * no work is on stage, never a fallback to the last one started.
    */
   function currentWork() {
-    var works = votingState && votingState.works ? votingState.works : [];
-    var best = null;
-    works.forEach(function (work) {
-      if (!best) {
-        best = work;
-        return;
+    if (!votingState || votingState.current === null
+      || votingState.current === undefined) {
+      return null;
+    }
+    var works = votingState.works || [];
+    var id = String(votingState.current);
+    for (var i = 0; i < works.length; i += 1) {
+      if (String(works[i].id) === id) {
+        return works[i];
       }
-      var started = Number(work.startedAt) || 0;
-      var bestStarted = Number(best.startedAt) || 0;
-      if (started > bestStarted) {
-        best = work;
-        return;
-      }
-      if (started === bestStarted) {
-        var position = Number(work.position) || 0;
-        var bestPosition = Number(best.position) || 0;
-        if (position > bestPosition
-          || (position === bestPosition && Number(work.id) > Number(best.id))) {
-          best = work;
-        }
-      }
-    });
-    return best;
+    }
+    return null;
+  }
+
+  function currentId() {
+    var work = currentWork();
+    return work ? String(work.id) : null;
   }
 
   function normalizeVotes(map) {
@@ -241,6 +236,30 @@
     renderPopup();
   }
 
+  function announcementKeyFor(type, announcement) {
+    return type + '|' + announcement.title + '|'
+      + (announcement.description || '');
+  }
+
+  // A plaque that leaves the state may come back later; forget that it was
+  // already shown so the next appearance announces itself again.
+  function pruneSeenAnnouncements() {
+    var present = Object.create(null);
+    if (votingState) {
+      if (votingState.coming) {
+        present[announcementKeyFor('coming', votingState.coming)] = true;
+      }
+      if (votingState.end) {
+        present[announcementKeyFor('end', votingState.end)] = true;
+      }
+    }
+    Object.keys(seenAnnouncements).forEach(function (key) {
+      if (!present[key]) {
+        delete seenAnnouncements[key];
+      }
+    });
+  }
+
   // --- Rendering -----------------------------------------------------------
 
   function renderNav() {
@@ -290,9 +309,10 @@
       return;
     }
     clearNode(moreEl);
-    var extra = votingState && votingState.works
-      ? votingState.works.length - 1
+    var total = votingState && votingState.works
+      ? votingState.works.length
       : 0;
+    var extra = currentWork() ? total - 1 : total;
     if (extra <= 0) {
       moreEl.hidden = true;
       return;
@@ -308,7 +328,7 @@
     moreEl.appendChild(link);
   }
 
-  function startAnnouncement(type, announcement, key) {
+  function startAnnouncement(type, key) {
     stopAnnouncementTimer();
     announcementKey = key;
     announcementActive = true;
@@ -316,15 +336,23 @@
     announcementStarted = 0;
     popup.classList.add('is-announcement');
 
+    var label = type === 'coming' ? 'COMING UP' : 'COMPO END';
+    if (categoryEl) {
+      var category = votingState && votingState.category
+        ? votingState.category
+        : '';
+      categoryEl.textContent = category;
+      categoryEl.hidden = !category;
+    }
     if (pill) {
-      pill.textContent = type === 'coming' ? 'COMING UP' : 'COMPO END';
+      pill.textContent = label;
     }
     if (titleEl) {
-      titleEl.textContent = announcement.title;
+      titleEl.textContent = label;
     }
     if (authorEl) {
-      authorEl.textContent = announcement.description || '';
-      authorEl.hidden = false;
+      authorEl.textContent = '';
+      authorEl.hidden = true;
     }
     if (scaleEl) {
       clearNode(scaleEl);
@@ -362,13 +390,17 @@
         dismissedWork = null;
       }
       shownWorkID = work.id;
-      compact = true;
+      compact = isMobile();
       applyCompact();
       setStatus('');
     }
     applyCompact();
     popup.classList.remove('is-announcement');
 
+    if (categoryEl) {
+      categoryEl.textContent = '';
+      categoryEl.hidden = true;
+    }
     if (pill) {
       updatePill(work);
     }
@@ -396,47 +428,45 @@
       return;
     }
 
+    // A work on stage always owns the popup; a malformed state that carries
+    // both a current work and a plaque resolves in favour of the work.
+    if (currentWork()) {
+      cancelAnnouncement();
+      showWorkCard();
+      return;
+    }
+
     var announcement = votingState.coming || votingState.end;
     if (announcement) {
       var type = votingState.coming ? 'coming' : 'end';
-      var key = type + '|' + announcement.title + '|'
-        + (announcement.description || '');
+      var key = announcementKeyFor(type, announcement);
       if (announcementActive && announcementKey === key) {
         showPopup();
         return;
       }
       if (!seenAnnouncements[key]) {
-        startAnnouncement(type, announcement, key);
+        startAnnouncement(type, key);
         return;
       }
     }
     cancelAnnouncement();
-    showWorkCard();
+    shownWorkID = null;
+    dismissedWork = null;
+    hidePopup();
   }
 
-  function appendAnnouncementBlock(label, announcement) {
+  function appendPlaqueBlock(label) {
     if (!panelList) {
       return;
     }
     var wrap = document.createElement('div');
-    wrap.className = 'voting-panel-announcement';
+    wrap.className = 'voting-panel-plaque';
 
     var heading = document.createElement('div');
     heading.className = 'voting-panel-heading';
     heading.textContent = label;
     wrap.appendChild(heading);
 
-    var title = document.createElement('div');
-    title.className = 'voting-panel-announcement-title';
-    title.textContent = announcement.title;
-    wrap.appendChild(title);
-
-    if (announcement.description) {
-      var description = document.createElement('div');
-      description.className = 'voting-panel-announcement-description';
-      description.textContent = announcement.description;
-      wrap.appendChild(description);
-    }
     panelList.appendChild(wrap);
   }
 
@@ -444,13 +474,25 @@
     if (!panelList) {
       return;
     }
+    var isCurrent = votingState && votingState.current !== null
+      && votingState.current !== undefined
+      && String(work.id) === String(votingState.current);
     var wrap = document.createElement('div');
-    wrap.className = 'voting-panel-work';
+    wrap.className = isCurrent
+      ? 'voting-panel-work voting-panel-work-current'
+      : 'voting-panel-work';
 
     var title = document.createElement('div');
     title.className = 'voting-panel-work-title';
     title.textContent = work.position + '. ' + work.title;
     wrap.appendChild(title);
+
+    if (isCurrent) {
+      var badge = document.createElement('span');
+      badge.className = 'voting-panel-current';
+      badge.textContent = 'CURRENT';
+      wrap.appendChild(badge);
+    }
 
     if (work.screenshot && /^https?:\/\//i.test(work.screenshot)) {
       var screenshot = document.createElement('img');
@@ -497,7 +539,7 @@
     }
 
     if (votingState.coming) {
-      appendAnnouncementBlock('COMING UP', votingState.coming);
+      appendPlaqueBlock('COMING UP');
     }
 
     var works = (votingState.works || []).slice().sort(function (a, b) {
@@ -506,7 +548,7 @@
     works.forEach(appendWorkBlock);
 
     if (votingState.end) {
-      appendAnnouncementBlock('COMPO END', votingState.end);
+      appendPlaqueBlock('COMPO END');
     }
 
     if (!works.length && !votingState.coming && !votingState.end) {
@@ -648,7 +690,10 @@
       myVotes = {};
       lastUserKey = '';
       dismissedWork = null;
+      lastCurrentId = null;
+      shownWorkID = null;
       cancelAnnouncement();
+      pruneSeenAnnouncements();
       closePanel();
       renderAll();
       return;
@@ -666,17 +711,16 @@
     var userChanged = nextUserKey !== lastUserKey;
     var open = !!(votingState && votingState.open);
 
-    if (!stateInitialized) {
-      stateInitialized = true;
-      var initialWork = currentWork();
-      shownWorkID = initialWork ? initialWork.id : null;
-      dismissedWork = initialWork ? initialWork.id : null;
-      var initialAnnouncement = votingState && (votingState.coming || votingState.end);
-      if (initialAnnouncement) {
-        var initialType = votingState.coming ? 'coming' : 'end';
-        seenAnnouncements[initialType + '|' + initialAnnouncement.title + '|'
-          + (initialAnnouncement.description || '')] = true;
-      }
+    pruneSeenAnnouncements();
+
+    // A new work on stage is a fresh card: whatever the viewer dismissed
+    // before no longer applies, and the popup starts in its initial shape.
+    var nextCurrentId = currentId();
+    if (nextCurrentId !== lastCurrentId) {
+      lastCurrentId = nextCurrentId;
+      dismissedWork = null;
+      compact = isMobile();
+      applyCompact();
     }
 
     user = nextUser;

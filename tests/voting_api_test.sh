@@ -101,6 +101,7 @@ if ($action === 'state') {
     echo json_encode(array(
         'open' => true,
         'category' => 'Demo',
+        'current' => 2,
         'coming' => null,
         'end' => null,
         'works' => array(
@@ -228,6 +229,7 @@ grep -qi '^Cache-Control: no-store' "$TMP/state-headers" || fail "state is not n
 grep -qi '^Vary: Cookie' "$TMP/state-headers" || fail "state does not vary on Cookie"
 printf '%s' "$STATE" | grep -q '"enabled":true' || fail "state is not enabled"
 printf '%s' "$STATE" | grep -q '"open":true' || fail "state is not open"
+printf '%s' "$STATE" | grep -q '"current":2' || fail "state has no current work"
 printf '%s' "$STATE" | grep -q '"stale":false' || fail "fresh state is stale"
 printf '%s' "$STATE" | grep -q '"title":"First Work"' || fail "state has no works"
 printf '%s' "$STATE" | grep -q '"user":null' || fail "guest state has a user"
