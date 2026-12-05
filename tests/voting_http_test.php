@@ -56,5 +56,25 @@ assert_same('enabled by default', true, votingEffectiveEnabled(
 assert_same('bad alias', false, votingEffectiveEnabled(
     ['votingEventAlias'=>'Demo!'], $const));
 
+$withCurrent = votingStatePayload([
+    'open'=>true, 'category'=>'Demo', 'current'=>2, 'coming'=>null, 'end'=>null,
+    'works'=>[
+        ['id'=>1,'title'=>'A','competitionTitle'=>'Demo','position'=>1,'startedAt'=>1,'screenshot'=>'','options'=>[1]],
+        ['id'=>2,'title'=>'B','competitionTitle'=>'Demo','position'=>2,'startedAt'=>2,'screenshot'=>'','options'=>[1]],
+    ],
+]);
+assert_same('current accepted', 2, $withCurrent['current']);
+assert_same('current missing is null', null, votingStatePayload([
+    'open'=>true, 'category'=>null, 'coming'=>null, 'end'=>null,
+    'works'=>[['id'=>1,'title'=>'A','competitionTitle'=>'Demo','position'=>1,'startedAt'=>1,'screenshot'=>'','options'=>[1]]],
+])['current']);
+assert_same('current malformed is null', null, votingStatePayload([
+    'open'=>true, 'category'=>null, 'current'=>'x', 'coming'=>null, 'end'=>null, 'works'=>[],
+]));
+assert_same('current outside works is null', null, votingStatePayload([
+    'open'=>true, 'category'=>null, 'current'=>99, 'coming'=>null, 'end'=>null,
+    'works'=>[['id'=>1,'title'=>'A','competitionTitle'=>'Demo','position'=>1,'startedAt'=>1,'screenshot'=>'','options'=>[1]]],
+])['current']);
+
 echo "# assertions: $assertions, failures: $failures\n";
 exit($failures === 0 ? 0 : 1);

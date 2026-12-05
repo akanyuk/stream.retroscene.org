@@ -89,6 +89,19 @@ function votingStatePayload($payload): ?array {
         $state[$key] = array('title' => $announcement['title'], 'description' => $description);
     }
 
+    $state['current'] = null;
+    if (array_key_exists('current', $payload) && $payload['current'] !== null) {
+        $current = $payload['current'];
+        if (is_string($current) && ctype_digit($current)) {
+            $current = (int) $current;
+        }
+        if (!is_int($current) || $current <= 0) {
+            return null;
+        }
+    } else {
+        $current = null;
+    }
+
     if (!array_key_exists('works', $payload) || !is_array($payload['works']) || !array_is_list($payload['works'])) {
         return null;
     }
@@ -149,6 +162,14 @@ function votingStatePayload($payload): ?array {
         );
     }
     $state['works'] = $works;
+    if ($current !== null) {
+        foreach ($works as $work) {
+            if ($work['id'] === $current) {
+                $state['current'] = $current;
+                break;
+            }
+        }
+    }
     return $state;
 }
 
