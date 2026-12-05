@@ -793,7 +793,7 @@ main.inner.cover {
   position: fixed;
   bottom: 1rem;
   left: 50%;
-  z-index: 1040;
+  z-index: 1090;
   max-width: calc(100% - 2rem);
   padding: .55rem .9rem;
   font-size: .85rem;
