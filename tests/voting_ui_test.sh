@@ -28,6 +28,10 @@ FLIP_NAME="voting_ui_flip_$$.php"
 FLIP_FILE="$ROOT/public_html/$FLIP_NAME"
 VOTE_NAME="voting_ui_vote_$$.php"
 VOTE_FILE="$ROOT/public_html/$VOTE_NAME"
+LAYOUT_NAME="voting_ui_layout_$$.html"
+LAYOUT_FILE="$ROOT/public_html/$LAYOUT_NAME"
+LAYOUT_STATE_NAME="voting_ui_layout_state_$$.php"
+LAYOUT_STATE_FILE="$ROOT/public_html/$LAYOUT_STATE_NAME"
 cleanup() {
     for pid in "$SRV" "$STUB_SRV" "$DISABLED_SRV"; do
         if [ -n "$pid" ]; then
@@ -39,7 +43,8 @@ cleanup() {
         rm -f "$HLS_FILE"
         rmdir "$ROOT/public_html/hls" 2>/dev/null || true
     fi
-    rm -f "$HARNESS_FILE" "$POLL_FILE" "$FLIP_FILE" "$VOTE_FILE"
+    rm -f "$HARNESS_FILE" "$POLL_FILE" "$FLIP_FILE" "$VOTE_FILE" \
+        "$LAYOUT_FILE" "$LAYOUT_STATE_FILE"
     rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -576,7 +581,7 @@ cat >"$HARNESS_FILE" <<'HTML'
       data-mine-before="unknown" data-mine-after="unknown"
       data-panel-pressed="unknown">
 <div id="nav-voting" hidden></div>
-<div id="votingPanel">
+<div id="votingPanel" style="display: none">
   <div id="voting-panel-note"></div>
   <div id="voting-panel-list"></div>
   <div id="voting-panel-guest" hidden></div>
@@ -711,6 +716,193 @@ test "$mine_after" -gt "$mine_before" \
 grep -q 'data-panel-pressed="4"' "$TMP/dom-vote.html" \
     || fail 'a panel vote did not record the vote returned by the server'
 ok 'a vote closes the popup optimistically, failure toasts and focus syncs mine'
+
+# --- Placement, contrast and the 360 px chat breakpoint ----------------------
+# A controlled fixture links the real stylesheet and runs the real voting.js
+# against a signed-in state, so the scale is visible. A same-origin iframe host
+# then gives it the exact viewport of each case and reads resolved styles.
+cat >"$LAYOUT_STATE_FILE" <<'PHP'
+<?php
+header('Content-Type: application/json');
+header('Cache-Control: no-store');
+$action = isset($_GET['action']) ? $_GET['action'] : '';
+if ($action === 'mine') {
+    echo '{"ok":true,"voted":{}}';
+    exit;
+}
+if ($action === 'vote') {
+    echo '{"ok":true,"voted":{}}';
+    exit;
+}
+echo '{"enabled":true,"open":true,"stale":false,'
+    . '"user":{"name":"Pilot"},"state":{'
+    . '"open":true,"category":"Demo","current":1,"coming":null,"end":null,'
+    . '"works":[{"id":1,"title":"Layout Pilot","startedAt":100,'
+    . '"competitionTitle":"Demo","position":1,"screenshot":"",'
+    . '"options":[1,2,3,4,5,6,7,8,9,10]}]}}';
+PHP
+
+cat >"$LAYOUT_FILE" <<'HTML'
+<!doctype html>
+<html lang="en" class="has-chat">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Voting layout fixture</title>
+<link rel="stylesheet" href="/assets/css/cover.css">
+<style>html, body { margin: 0; }</style>
+</head>
+<body>
+<div class="live-layout">
+  <div class="live-video"></div>
+  <div class="live-chat">
+    <section id="chat-panel" class="chat-panel" aria-label="Live chat">
+      <div class="chat-head"></div>
+      <div id="chat-messages" class="chat-messages"></div>
+    </section>
+    <div id="voting-popup" class="voting-popup" hidden>
+      <div id="voting-popup-card" class="voting-popup-card" role="dialog" aria-labelledby="voting-popup-title">
+        <div id="voting-popup-category" class="voting-popup-category" hidden></div>
+        <button type="button" class="voting-popup-close" aria-label="Dismiss voting card">&times;</button>
+        <div id="voting-popup-pill" class="voting-popup-pill"></div>
+        <div id="voting-popup-title" class="voting-popup-title"></div>
+        <div id="voting-popup-author" class="voting-popup-author"></div>
+        <div id="voting-popup-scale" class="voting-popup-scale"></div>
+        <div id="voting-popup-more" class="voting-popup-more" hidden></div>
+        <div id="voting-popup-status" class="voting-popup-status" role="status"></div>
+        <div id="voting-popup-guest" class="voting-popup-guest" hidden></div>
+      </div>
+    </div>
+  </div>
+</div>
+<div id="nav-voting" hidden></div>
+<div id="votingPanel" style="display: none">
+  <div id="voting-panel-note"></div>
+  <div id="voting-panel-list"></div>
+  <div id="voting-panel-guest" hidden></div>
+</div>
+<div id="offline-panel" hidden></div>
+<div id="voting-toast" class="voting-toast" role="status" aria-live="polite" hidden></div>
+<script>
+window.streamIsOnline = true;
+window.streamVoting = {
+  enabled: true,
+  stateUrl: '/__STATE__',
+  ssoUrl: '',
+  pollMs: 60000,
+  forceVisible: true
+};
+</script>
+<script src="/assets/js/voting.js"></script>
+</body>
+</html>
+HTML
+sed -i "s|__STATE__|$LAYOUT_STATE_NAME|" "$LAYOUT_FILE"
+
+cat >"$HARNESS_FILE" <<'HTML'
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Voting layout harness</title>
+<style>html, body { margin: 0; } iframe { border: 0; display: block; }
+</style></head>
+<body data-popup-position="unknown" data-popup-top="unknown"
+      data-card-bg="unknown" data-card-border="unknown"
+      data-scale-display="unknown" data-scale-columns="unknown"
+      data-compact="unknown" data-chat-width="unknown">
+<iframe id="voting-frame" src="/__LAYOUT__" width="__W__" height="__H__"></iframe>
+<script>
+(function () {
+  var frame = document.getElementById('voting-frame');
+
+  function set(name, value) {
+    document.body.setAttribute(name, value);
+  }
+
+  frame.addEventListener('load', function () {
+    window.setTimeout(function () {
+      try {
+        var doc = frame.contentDocument;
+        var win = frame.contentWindow;
+        var popup = doc.getElementById('voting-popup');
+        var card = doc.getElementById('voting-popup-card');
+        var scale = doc.getElementById('voting-popup-scale');
+        var chat = doc.getElementById('chat-panel');
+        if (!popup || !card || !scale) {
+          set('data-popup-position', 'missing');
+          return;
+        }
+        var popupStyle = win.getComputedStyle(popup);
+        var cardStyle = win.getComputedStyle(card);
+        var scaleStyle = win.getComputedStyle(scale);
+        set('data-popup-position', popupStyle.position);
+        set('data-popup-top', popupStyle.top);
+        set('data-card-bg', cardStyle.backgroundColor);
+        set('data-card-border', cardStyle.borderTopColor);
+        set('data-scale-display', scaleStyle.display);
+        set('data-scale-columns', scaleStyle.gridTemplateColumns);
+        set('data-compact',
+          popup.classList.contains('is-compact') ? 'yes' : 'no');
+        set('data-chat-width', chat ? String(chat.clientWidth) : 'none');
+      } catch (error) {
+        set('data-popup-position', 'error');
+      }
+    }, 1500);
+  });
+})();
+</script>
+</body>
+</html>
+HTML
+sed -i "s|__LAYOUT__|$LAYOUT_NAME|" "$HARNESS_FILE"
+sed -i "s|__W__|1280|; s|__H__|720|" "$HARNESS_FILE"
+
+run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "1280,720" \
+    "$TMP/dom-layout-desktop.html" layoutdesktop
+grep -q 'data-popup-position="fixed"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop popup is not fixed'
+grep -q 'data-popup-top="8px"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop popup is not pinned 8px from the top'
+grep -q 'data-card-bg="rgb(20, 20, 20)"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop card is not opaque #141414'
+grep -q 'data-card-border="rgb(255, 209, 102)"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop card border is not gold'
+grep -q 'data-scale-display="flex"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop scale is not a single flex row'
+grep -q 'data-compact="no"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop card must not be compact'
+ok 'desktop keeps a fixed, opaque gold card with a one-row scale'
+
+sed -i "s|width=\"1280\"|width=\"390\"|; s|height=\"720\"|height=\"844\"|" \
+    "$HARNESS_FILE"
+run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "390,844" \
+    "$TMP/dom-layout-390.html" layout390
+grep -q 'data-popup-position="absolute"' "$TMP/dom-layout-390.html" \
+    || fail 'the 390px popup is not absolute inside the chat column'
+grep -q 'data-popup-top="0px"' "$TMP/dom-layout-390.html" \
+    || fail 'the 390px popup does not hug the chat head'
+grep -q 'data-scale-display="grid"' "$TMP/dom-layout-390.html" \
+    || fail 'the 390px scale is not the 5-column grid'
+columns="$(sed -n 's/.*data-scale-columns="\([^"]*\)".*/\1/p' \
+    "$TMP/dom-layout-390.html" | head -n 1)"
+test "$(printf '%s\n' "$columns" | wc -w)" -eq 5 \
+    || fail "the mobile scale is not five columns (got: $columns)"
+grep -q 'data-compact="no"' "$TMP/dom-layout-390.html" \
+    || fail 'a 390px chat must not collapse to the pill'
+grep -q 'data-chat-width="390"' "$TMP/dom-layout-390.html" \
+    || fail 'the harness did not see a 390px chat column'
+ok 'mobile 390x844 places the popup over the chat head with the 5x2 grid'
+
+sed -i "s|width=\"390\"|width=\"320\"|; s|height=\"844\"|height=\"568\"|" \
+    "$HARNESS_FILE"
+run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "320,568" \
+    "$TMP/dom-layout-320.html" layout320
+grep -q 'data-compact="yes"' "$TMP/dom-layout-320.html" \
+    || fail 'a chat narrower than 360px must collapse to the pill'
+grep -q 'data-chat-width="320"' "$TMP/dom-layout-320.html" \
+    || fail 'the harness did not see a 320px chat column'
+grep -q 'data-popup-position="absolute"' "$TMP/dom-layout-320.html" \
+    || fail 'the 320px popup is not absolute inside the chat column'
+ok 'a 320px chat collapses the card to the compact pill'
 
 # --- Voting disabled ---------------------------------------------------------
 

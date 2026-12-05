@@ -36,6 +36,7 @@
   var guestEl = document.getElementById('voting-popup-guest');
   var closeButton = popup.querySelector('.voting-popup-close');
   var offlinePanel = document.getElementById('offline-panel');
+  var chatPanel = document.getElementById('chat-panel');
 
   var stateUrl = config.stateUrl;
   var pollMs = typeof config.pollMs === 'number' && config.pollMs > 0
@@ -45,7 +46,7 @@
   var forceVisible = config.forceVisible === true;
   var announcementMs = 5000;
   var mobileQuery = window.matchMedia
-    ? window.matchMedia('(max-width: 575.98px)')
+    ? window.matchMedia('(max-width: 991.98px)')
     : null;
 
   var votingState = null;
@@ -84,8 +85,22 @@
     return !!(mobileQuery && mobileQuery.matches);
   }
 
+  // The decision is the chat column, not the viewport: a phone in portrait has
+  // a full width chat and room for the 5x2 card, while a narrow column (320 px
+  // phones, split layouts) only fits the pill.
+  function isWideChat() {
+    return !!(chatPanel && chatPanel.clientWidth >= 360);
+  }
+
+  function defaultCompact() {
+    return isMobile() && !isWideChat();
+  }
+
   function applyCompact() {
-    popup.classList.toggle('is-compact', compact && isMobile());
+    popup.classList.toggle(
+      'is-compact',
+      compact && isMobile() && !isWideChat()
+    );
   }
 
   function setStatus(text) {
@@ -361,6 +376,7 @@
     announcementRemaining = announcementMs;
     announcementStarted = 0;
     popup.classList.add('is-announcement');
+    popup.classList.remove('is-current');
 
     var label = type === 'coming' ? 'COMING UP' : 'COMPO END';
     if (categoryEl) {
@@ -391,7 +407,7 @@
     if (guestEl) {
       guestEl.hidden = true;
     }
-    compact = isMobile();
+    compact = defaultCompact();
     applyCompact();
     setStatus('');
     showPopup();
@@ -416,12 +432,13 @@
         dismissedWork = null;
       }
       shownWorkID = work.id;
-      compact = isMobile();
+      compact = defaultCompact();
       applyCompact();
       setStatus('');
     }
     applyCompact();
     popup.classList.remove('is-announcement');
+    popup.classList.add('is-current');
 
     if (categoryEl) {
       categoryEl.textContent = '';
@@ -787,7 +804,7 @@
     if (currentChanged) {
       lastCurrentId = nextCurrentId;
       dismissedWork = null;
-      compact = isMobile();
+      compact = defaultCompact();
       applyCompact();
     }
 
@@ -988,13 +1005,30 @@
   if (mobileQuery) {
     if (typeof mobileQuery.addEventListener === 'function') {
       mobileQuery.addEventListener('change', function () {
+        compact = defaultCompact();
         applyCompact();
       });
     } else if (typeof mobileQuery.addListener === 'function') {
       mobileQuery.addListener(function () {
+        compact = defaultCompact();
         applyCompact();
       });
     }
+  }
+
+  // Crossing the 360 px chat width flips between the pill and the full card
+  // without waiting for the next poll.
+  if (chatPanel && window.ResizeObserver) {
+    var wideChat = isWideChat();
+    new ResizeObserver(function () {
+      var nextWide = isWideChat();
+      if (nextWide === wideChat) {
+        return;
+      }
+      wideChat = nextWide;
+      compact = defaultCompact();
+      applyCompact();
+    }).observe(chatPanel);
   }
 
   popup.addEventListener('mouseenter', pauseAnnouncement);

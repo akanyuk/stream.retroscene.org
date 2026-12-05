@@ -516,16 +516,19 @@ main.inner.cover {
 }
 
 /*
- * Live voting popup. It sits above the player but below the offline panel
- * (z-index 3) so an absent stream still owns the frame.
+ * Live voting popup. On desktop it is fixed over the masthead so a long page
+ * never moves it; on the stacked layout it sits inside the chat column, top
+ * aligned with the chat head. Only the card takes pointer input, so the
+ * wrapper never blocks the page behind it.
  */
 .voting-popup {
-  position: absolute;
-  top: .75rem;
+  position: fixed;
+  top: .5rem;
   left: 50%;
-  z-index: 2;
-  width: min(440px, calc(100% - 1.5rem));
+  z-index: 1035;
+  width: min(440px, calc(100% - 2rem));
   transform: translateX(-50%);
+  pointer-events: none;
   text-align: left;
 }
 
@@ -540,15 +543,22 @@ main.inner.cover {
   gap: .35rem;
   padding: .7rem .8rem;
   color: #fff;
-  background-color: rgba(18, 18, 18, .84);
-  border: 1px solid rgba(255, 255, 255, .18);
+  background-color: #141414;
+  border: 1px solid #ffd166;
   border-radius: .5rem;
-  box-shadow: 0 .35rem 1.2rem rgba(0, 0, 0, .45);
-  backdrop-filter: blur(4px);
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .75);
+  pointer-events: auto;
+}
+
+/* A work on stage carries a thicker gold rail on the reading edge. */
+.voting-popup.is-current .voting-popup-card {
+  border-left-width: 3px;
 }
 
 .voting-popup-card:focus-within {
-  border-color: rgba(255, 209, 102, .65);
+  border-color: #ffd166;
+  box-shadow: 0 0 0 2px rgba(255, 209, 102, .45),
+    0 .5rem 1.5rem rgba(0, 0, 0, .75);
 }
 
 .voting-popup-close {
@@ -571,6 +581,19 @@ main.inner.cover {
 .voting-popup-close:focus-visible {
   color: #fff;
   background-color: rgba(255, 255, 255, .12);
+}
+
+.voting-popup-category {
+  padding-right: 1.4rem;
+  font-size: .7rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: #ffd166;
+}
+
+.voting-popup-category[hidden] {
+  display: none;
 }
 
 .voting-popup-pill {
@@ -597,7 +620,19 @@ main.inner.cover {
   overflow-wrap: anywhere;
 }
 
-.voting-popup-scale,
+/* Desktop keeps all ten options on one row; the row scrolls if it cannot. */
+.voting-popup-scale {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: .3rem;
+  overflow-x: auto;
+}
+
+.voting-popup-scale .voting-scale-btn {
+  flex: 1 1 0;
+}
+
+/* The offcanvas list always uses the 5 column grid. */
 .voting-panel-scale {
   display: grid;
   grid-template-columns: repeat(5, minmax(0, 1fr));
@@ -689,6 +724,93 @@ main.inner.cover {
 }
 
 /*
+ * Stacked layout: the popup belongs to the chat column and hugs its top edge,
+ * over the chat head, with a small gutter on both sides.
+ */
+@media (max-width: 991.98px) {
+  .voting-popup {
+    position: absolute;
+    top: 0;
+    right: .4rem;
+    left: .4rem;
+    width: auto;
+    transform: none;
+    z-index: 4;
+  }
+
+  .voting-popup-scale {
+    display: grid;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+    overflow: visible;
+  }
+}
+
+/*
+ * Compact pill: only used when the chat column is narrower than 360 px, so
+ * the card collapses to a single tappable line and expands on tap.
+ */
+.voting-popup.is-compact .voting-popup-card {
+  width: max-content;
+  max-width: 100%;
+  margin: 0 auto;
+  padding: .32rem .85rem;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.voting-popup.is-compact .voting-popup-pill {
+  display: block;
+  position: relative;
+  padding-right: 1.1rem;
+}
+
+/* Chevron affordance: the pill expands the card on tap. */
+.voting-popup.is-compact .voting-popup-pill::after {
+  content: '';
+  position: absolute;
+  top: 50%;
+  right: .3rem;
+  width: .38rem;
+  height: .38rem;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-50%) rotate(45deg);
+  opacity: .7;
+}
+
+.voting-popup.is-compact .voting-popup-title,
+.voting-popup.is-compact .voting-popup-author,
+.voting-popup.is-compact .voting-popup-scale,
+.voting-popup.is-compact .voting-popup-more,
+.voting-popup.is-compact .voting-popup-status,
+.voting-popup.is-compact .voting-popup-guest,
+.voting-popup.is-compact .voting-popup-close {
+  display: none;
+}
+
+/* One failure message, bottom centre, well above the page controls. */
+.voting-toast {
+  position: fixed;
+  bottom: 1rem;
+  left: 50%;
+  z-index: 1040;
+  max-width: calc(100% - 2rem);
+  padding: .55rem .9rem;
+  font-size: .85rem;
+  color: #fff;
+  background-color: #141414;
+  border: 1px solid #ffd166;
+  border-left: 3px solid #ff6b6b;
+  border-radius: .35rem;
+  box-shadow: 0 .5rem 1.5rem rgba(0, 0, 0, .75);
+  transform: translateX(-50%);
+}
+
+.voting-toast[hidden] {
+  display: none;
+}
+
+/*
  * Live voting offcanvas. The panel is 440 px on desktop and full width on
  * phones; the same vote buttons are reused inside it.
  */
@@ -731,6 +853,28 @@ main.inner.cover {
   display: none;
 }
 
+.voting-panel-plaque {
+  padding: .1rem 0 .1rem .6rem;
+  border-left: 3px solid #ffd166;
+}
+
+.voting-panel-work-current {
+  padding-left: .6rem;
+  border-left: 3px solid #ffd166;
+}
+
+.voting-panel-current {
+  display: inline-block;
+  margin-top: .2rem;
+  padding: .05rem .4rem;
+  font-size: .62rem;
+  font-weight: 700;
+  letter-spacing: .08em;
+  color: #1a1a1a;
+  background-color: #ffd166;
+  border-radius: 999px;
+}
+
 .voting-panel-heading {
   margin-bottom: .15rem;
   font-size: .72rem;
@@ -740,10 +884,13 @@ main.inner.cover {
   color: #ffd166;
 }
 
-.voting-panel-announcement-title,
 .voting-panel-work-title {
   font-weight: 700;
   overflow-wrap: anywhere;
+}
+
+.voting-panel-work-current .voting-panel-work-title {
+  color: #ffd166;
 }
 
 .voting-panel-announcement-description,
@@ -1332,55 +1479,11 @@ main.inner.cover {
     font-size: .72rem;
   }
 
-  /* Live voting: a narrow pill that expands to the full 2x5 card. */
-  .voting-popup {
-    top: .4rem;
-    width: calc(100% - .8rem);
-    max-width: 340px;
-  }
-
+  /* Live voting: a tighter card on phones; the pill rules live with the
+     popup itself because they follow the chat width, not the viewport. */
   .voting-popup-card {
     gap: .25rem;
     padding: .45rem .6rem;
-  }
-
-  .voting-popup.is-compact .voting-popup-card {
-    width: max-content;
-    max-width: 100%;
-    margin: 0 auto;
-    padding: .32rem .85rem;
-    border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .voting-popup.is-compact .voting-popup-pill {
-    display: block;
-    position: relative;
-    padding-right: 1.1rem;
-  }
-
-  /* Chevron affordance: the pill expands the card on tap. */
-  .voting-popup.is-compact .voting-popup-pill::after {
-    content: '';
-    position: absolute;
-    top: 50%;
-    right: .3rem;
-    width: .38rem;
-    height: .38rem;
-    border-right: 1.5px solid currentColor;
-    border-bottom: 1.5px solid currentColor;
-    transform: translateY(-50%) rotate(45deg);
-    opacity: .7;
-  }
-
-  .voting-popup.is-compact .voting-popup-title,
-  .voting-popup.is-compact .voting-popup-author,
-  .voting-popup.is-compact .voting-popup-scale,
-  .voting-popup.is-compact .voting-popup-more,
-  .voting-popup.is-compact .voting-popup-status,
-  .voting-popup.is-compact .voting-popup-guest,
-  .voting-popup.is-compact .voting-popup-close {
-    display: none;
   }
 
   .voting-popup-scale,
