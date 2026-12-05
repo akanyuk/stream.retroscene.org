@@ -76,20 +76,6 @@ include __DIR__.'/../header.php';
 <?php endif; ?>
                                                 </video-js>
                                                 <div id="rec-label" class="rec-label"<?php echo $viewingRecording ? '' : ' hidden'; ?>>Playing: <?php echo htmlspecialchars(formatName($initialFile), ENT_QUOTES, 'UTF-8'); ?></div>
-<?php if ($const['votingEnabled']): ?>
-                                                <div id="voting-popup" class="voting-popup" hidden>
-                                                        <div id="voting-popup-card" class="voting-popup-card" role="dialog" aria-labelledby="voting-popup-title">
-                                                                <button type="button" class="voting-popup-close" aria-label="Dismiss voting card">&times;</button>
-                                                                <div id="voting-popup-pill" class="voting-popup-pill"></div>
-                                                                <div id="voting-popup-title" class="voting-popup-title"></div>
-                                                                <div id="voting-popup-author" class="voting-popup-author"></div>
-                                                                <div id="voting-popup-scale" class="voting-popup-scale"></div>
-                                                                <div id="voting-popup-more" class="voting-popup-more" hidden></div>
-                                                                <div id="voting-popup-status" class="voting-popup-status" role="status"></div>
-                                                                <div id="voting-popup-guest" class="voting-popup-guest" hidden><a href="<?php echo htmlspecialchars($votingSsoUrl, ENT_QUOTES, 'UTF-8'); ?>">Log in via events</a> to vote.</div>
-                                                        </div>
-                                                </div>
-<?php endif; ?>
                                                 <div id="offline-panel" class="offline-panel" hidden>
                                                         <div id="offline-intro">
                                                                 <div class="offline-card offline-card-stream">
@@ -183,6 +169,21 @@ include __DIR__.'/../header.php';
                                                         </div>
                                                 </form>
                                         </section>
+<?php if ($const['votingEnabled']): ?>
+                                        <div id="voting-popup" class="voting-popup" hidden>
+                                                <div id="voting-popup-card" class="voting-popup-card" role="dialog" aria-labelledby="voting-popup-title">
+                                                        <div id="voting-popup-category" class="voting-popup-category" hidden></div>
+                                                        <button type="button" class="voting-popup-close" aria-label="Dismiss voting card">&times;</button>
+                                                        <div id="voting-popup-pill" class="voting-popup-pill"></div>
+                                                        <div id="voting-popup-title" class="voting-popup-title"></div>
+                                                        <div id="voting-popup-author" class="voting-popup-author"></div>
+                                                        <div id="voting-popup-scale" class="voting-popup-scale"></div>
+                                                        <div id="voting-popup-more" class="voting-popup-more" hidden></div>
+                                                        <div id="voting-popup-status" class="voting-popup-status" role="status"></div>
+                                                        <div id="voting-popup-guest" class="voting-popup-guest" hidden><a href="<?php echo htmlspecialchars($votingSsoUrl, ENT_QUOTES, 'UTF-8'); ?>">Log in via events</a> to vote.</div>
+                                                </div>
+                                        </div>
+<?php endif; ?>
                                 </div>
 <?php endif; ?>
                         </div>
@@ -239,6 +240,9 @@ window.streamVoting = {
 </script>
 <script src="/assets/js/chat.js?v=<?php echo (int) @filemtime(dirname(__DIR__, 2).'/public_html/assets/js/chat.js'); ?>"></script>
                 </main>
+<?php if ($const['votingEnabled']): ?>
+                <div id="voting-toast" class="voting-toast" role="status" aria-live="polite" hidden></div>
+<?php endif; ?>
         </div>
 
 <script>

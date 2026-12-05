@@ -91,6 +91,11 @@ for id in voting-popup-card voting-popup-pill voting-popup-title voting-popup-au
     printf '%s' "$PAGE" | grep -q "id=\"$id\"" || fail "missing popup element #$id"
 done
 
+printf '%s' "$PAGE" | grep -q 'id="voting-popup-category"' || fail 'category line is missing'
+printf '%s' "$PAGE" | grep -q 'id="voting-toast"' || fail 'vote toast is missing'
+printf '%s' "$PAGE" | awk '/class="live-chat"/{chat=NR} /id="voting-popup"/{popup=NR} END{exit !(chat && popup && chat < popup)}' \
+    || fail 'popup must live in the chat column'
+
 ok 'enabled page renders nav, popup, offcanvas and config'
 
 # --- Voting disabled ---------------------------------------------------------
