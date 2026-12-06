@@ -66,54 +66,105 @@ const COLORS = {
   brightWhite: '#FFFFFF',
 };
 
-// ---------- 5×7 pixel font ----------
+// ---------- ZX Spectrum 8×8 pixel font ----------
+// Authentic ZX Spectrum 48K ROM character set (codes 0x20–0x7E).
+// Each glyph is eight rows stored as hex bytes, MSB = leftmost pixel.
 const FONT = {
-  A: '01110/10001/10001/11111/10001/10001/10001',
-  B: '11110/10001/10001/11110/10001/10001/11110',
-  C: '01110/10001/10000/10000/10000/10001/01110',
-  D: '11110/10001/10001/10001/10001/10001/11110',
-  E: '11111/10000/10000/11110/10000/10000/11111',
-  F: '11111/10000/10000/11110/10000/10000/10000',
-  G: '01110/10001/10000/10111/10001/10001/01110',
-  H: '10001/10001/10001/11111/10001/10001/10001',
-  I: '11111/00100/00100/00100/00100/00100/11111',
-  J: '00111/00010/00010/00010/00010/10010/01100',
-  K: '10001/10010/10100/11000/10100/10010/10001',
-  L: '10000/10000/10000/10000/10000/10000/11111',
-  M: '10001/11011/10101/10001/10001/10001/10001',
-  N: '10001/11001/10101/10011/10001/10001/10001',
-  O: '01110/10001/10001/10001/10001/10001/01110',
-  P: '11110/10001/10001/11110/10000/10000/10000',
-  Q: '01110/10001/10001/10001/10101/10010/01101',
-  R: '11110/10001/10001/11110/10100/10010/10001',
-  S: '01111/10000/10000/01110/00001/00001/11110',
-  T: '11111/00100/00100/00100/00100/00100/00100',
-  U: '10001/10001/10001/10001/10001/10001/01110',
-  V: '10001/10001/10001/10001/10001/01010/00100',
-  W: '10001/10001/10001/10101/10101/11011/10001',
-  X: '10001/10001/01010/00100/01010/10001/10001',
-  Y: '10001/10001/01010/00100/00100/00100/00100',
-  Z: '11111/00001/00010/00100/01000/10000/11111',
-  '0': '01110/10001/10011/10101/11001/10001/01110',
-  '1': '00100/01100/00100/00100/00100/00100/01110',
-  '2': '01110/10001/00001/00010/00100/01000/11111',
-  '3': '11110/00001/00001/01110/00001/00001/11110',
-  '4': '00010/00110/01010/10010/11111/00010/00010',
-  '5': '11111/10000/11110/00001/00001/10001/01110',
-  '6': '01110/10000/10000/11110/10001/10001/01110',
-  '7': '11111/00001/00010/00100/01000/01000/01000',
-  '8': '01110/10001/10001/01110/10001/10001/01110',
-  '9': '01110/10001/10001/01111/00001/00001/01110',
-  '.': '00000/00000/00000/00000/00000/01100/01100',
-  ':': '00000/01100/01100/00000/01100/01100/00000',
-  '-': '00000/00000/00000/11111/00000/00000/00000',
-  '!': '00100/00100/00100/00100/00100/00000/00100',
-  '/': '00001/00010/00010/00100/01000/01000/10000',
-  '?': '01110/10001/00001/00010/00100/00000/00100',
-  "'": '00100/00100/00000/00000/00000/00000/00000',
-  '#': '01010/11111/01010/01010/11111/01010/00000',
-  ',': '00000/00000/00000/00000/01100/01100/00100',
-  ' ': '00000/00000/00000/00000/00000/00000/00000',
+  ' ': '0000000000000000',
+  '!': '0010101010001000',
+  '"': '0024240000000000',
+  '#': '00247E24247E2400',
+  '$': '00083E283E0A3E08',
+  '%': '0062640810264600',
+  '&': '001028102A443A00',
+  '\'': '0008100000000000',
+  '(': '0004080808080400',
+  ')': '0020101010102000',
+  '*': '000014083E081400',
+  '+': '000008083E080800',
+  ',': '0000000000080810',
+  '-': '000000003E000000',
+  '.': '0000000000181800',
+  '/': '0000020408102000',
+  '0': '003C464A52623C00',
+  '1': '0018280808083E00',
+  '2': '003C42023C407E00',
+  '3': '003C420C02423C00',
+  '4': '00081828487E0800',
+  '5': '007E407C02423C00',
+  '6': '003C407C42423C00',
+  '7': '007E020408101000',
+  '8': '003C423C42423C00',
+  '9': '003C42423E023C00',
+  ':': '0000001000001000',
+  ';': '0000100000101020',
+  '<': '0000040810080400',
+  '=': '0000003E003E0000',
+  '>': '0000100804081000',
+  '?': '003C420408000800',
+  '@': '003C4A565E403C00',
+  'A': '003C42427E424200',
+  'B': '007C427C42427C00',
+  'C': '003C424040423C00',
+  'D': '0078444242447800',
+  'E': '007E407C40407E00',
+  'F': '007E407C40404000',
+  'G': '003C42404E423C00',
+  'H': '0042427E42424200',
+  'I': '003E080808083E00',
+  'J': '0002020242423C00',
+  'K': '0044487048444200',
+  'L': '0040404040407E00',
+  'M': '0042665A42424200',
+  'N': '004262524A464200',
+  'O': '003C424242423C00',
+  'P': '007C42427C404000',
+  'Q': '003C4242524A3C00',
+  'R': '007C42427C444200',
+  'S': '003C403C02423C00',
+  'T': '00FE101010101000',
+  'U': '0042424242423C00',
+  'V': '0042424242241800',
+  'W': '00424242425A2400',
+  'X': '0042241818244200',
+  'Y': '0082442810101000',
+  'Z': '007E040810207E00',
+  '[': '000E080808080E00',
+  '\\': '0000402010080400',
+  ']': '0070101010107000',
+  '^': '0010385410101000',
+  '_': '00000000000000FF',
+  '`': '001C227820207E00',
+  'a': '000038043C443C00',
+  'b': '0020203C22223C00',
+  'c': '00001C2020201C00',
+  'd': '0004043C44443C00',
+  'e': '0000384478403C00',
+  'f': '000C101810101000',
+  'g': '00003C44443C0438',
+  'h': '0040407844444400',
+  'i': '0010003010103800',
+  'j': '0004000404042418',
+  'k': '0020283030282400',
+  'l': '0010101010100C00',
+  'm': '0000685454545400',
+  'n': '0000784444444400',
+  'o': '0000384444443800',
+  'p': '0000784444784040',
+  'q': '00003C44443C0406',
+  'r': '00001C2020202000',
+  's': '0000384038047800',
+  't': '0010381010100C00',
+  'u': '0000444444443800',
+  'v': '0000444428281000',
+  'w': '0000445454542800',
+  'x': '0000442810284400',
+  'y': '00004444443C0438',
+  'z': '00007C0810207C00',
+  '{': '000E083008080E00',
+  '|': '0008080808080800',
+  '}': '0070100C10107000',
+  '~': '0014280000000000',
 };
 
 const GLYPH_CACHE = new Map();
@@ -121,14 +172,19 @@ function glyph(ch) {
   let g = GLYPH_CACHE.get(ch);
   if (g) return g;
   const src = FONT[ch] || FONT['?'];
-  g = src.split('/').map((row) => row.split('').map((c) => c === '1'));
+  g = [];
+  for (let ry = 0; ry < 8; ry++) {
+    const byte = parseInt(src.substr(ry * 2, 2), 16);
+    const row = [];
+    for (let rx = 7; rx >= 0; rx--) row.push(((byte >> rx) & 1) === 1);
+    g.push(row);
+  }
   GLYPH_CACHE.set(ch, g);
   return g;
 }
 
 function textWidth(str, scale) {
-  const n = String(str).length;
-  return n === 0 ? 0 : n * (5 * scale + scale) - scale;
+  return String(str).length * 8 * scale;
 }
 
 function text(g, str, x, y, scale, color, opts) {
@@ -151,12 +207,12 @@ function drawGlyphs(g, s, x, y, scale, color) {
   let cx = x;
   for (const ch of s) {
     const rows = glyph(ch);
-    for (let ry = 0; ry < 7; ry++) {
-      for (let rx = 0; rx < 5; rx++) {
+    for (let ry = 0; ry < 8; ry++) {
+      for (let rx = 0; rx < 8; rx++) {
         if (rows[ry][rx]) g.fillRect(cx + rx * scale, y + ry * scale, scale, scale);
       }
     }
-    cx += 6 * scale;
+    cx += 8 * scale;
   }
 }
 
@@ -706,7 +762,7 @@ function updateDead(dt) {
 function updateMenu(dt) {
   game.worldScroll += SPEED_BASE * 0.55 * dt;
   game.elapsed += dt;
-  game.playerY = menuPromptTop() + 3.5 + Math.sin(game.elapsed * 1.7) * 6;
+  game.playerY = menuPromptTop() + 4 + Math.sin(game.elapsed * 1.7) * 6;
 }
 
 function updateParticles(dt) {
@@ -861,7 +917,10 @@ function drawSmoke(g) {
 function drawPlayer(g) {
   const frame = Math.floor(game.propClock * PROP_FPS) % PROP_FRAMES;
   const sprite = blimpFrames[frame];
-  g.drawImage(sprite, Math.round(PLAYER_X) - BLIMP_PX, Math.round(game.playerY) - BLIMP_PY);
+  // On the menu the wider 8x8 prompt text starts at x=88, so the blimp sits
+  // 20 px further left to keep a small gap before the first letter.
+  const menuShift = game.mode === 'menu' ? -20 : 0;
+  g.drawImage(sprite, Math.round(PLAYER_X) - BLIMP_PX + menuShift, Math.round(game.playerY) - BLIMP_PY);
 }
 
 function drawHUD(g) {
@@ -895,7 +954,7 @@ function drawPanel(g, x, y, w, h) {
   g.fillRect(x + w - 1, y, 1, h);
 }
 
-// The 5x7 canvas font is ASCII-only; transliterate Cyrillic names/titles.
+// The 8x8 ZX Spectrum font is ASCII-only; transliterate Cyrillic names/titles.
 const TRANSLIT = {
   'А': 'A', 'Б': 'B', 'В': 'V', 'Г': 'G', 'Д': 'D', 'Е': 'E', 'Ё': 'YO',
   'Ж': 'ZH', 'З': 'Z', 'И': 'I', 'Й': 'Y', 'К': 'K', 'Л': 'L', 'М': 'M',
@@ -942,11 +1001,11 @@ function drawGameTitle(g) {
 const MENU_BOARD_TOP = 98;
 
 // Vertical midpoint of the gap between the title and the TODAY panel, minus
-// half a 7 px glyph so the blinking prompt sits exactly in the middle.
+// half an 8 px glyph so the blinking prompt sits exactly in the middle.
 function menuPromptTop() {
   const layout = titleLayout();
-  const titleBottom = layout.y + (layout.lines.length - 1) * layout.lineHeight + 7 * layout.scale;
-  return Math.round((titleBottom + MENU_BOARD_TOP) / 2 - 3.5);
+  const titleBottom = layout.y + (layout.lines.length - 1) * layout.lineHeight + 8 * layout.scale;
+  return Math.round((titleBottom + MENU_BOARD_TOP) / 2 - 4);
 }
 
 function boardRows() {
@@ -1085,7 +1144,7 @@ function drawBoard(g) {
       const isMe = myRank !== null && myRank === i + 1;
       const color = isMe ? COLORS.brightYellow : COLORS.brightWhite;
       text(g, '#' + (i + 1), 16, y, 1, isMe ? COLORS.brightYellow : COLORS.white);
-      text(g, shorten(row.name, 32), 44, y, 1, color);
+      text(g, shorten(row.name, 24), 44, y, 1, color);
       text(g, String(row.score), W - 24, y, 1, color, { align: 'right' });
     });
   }
