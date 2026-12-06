@@ -614,8 +614,14 @@
     var root = document.documentElement;
     if (state.operator) {
       root.setAttribute('data-operator', '1');
+      if (dom.panel) {
+        dom.panel.setAttribute('data-operator', '1');
+      }
     } else {
       root.removeAttribute('data-operator');
+      if (dom.panel) {
+        dom.panel.removeAttribute('data-operator');
+      }
     }
     if (!window.streamChat || typeof window.streamChat !== 'object') {
       window.streamChat = {};
