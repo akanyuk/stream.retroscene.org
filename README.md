@@ -32,6 +32,7 @@ includes/                    PHP code above the docroot
   pages/recordings.php       301 redirect for old /recordings links
   chat_*.php, game_*.php     token, store and rules modules
   voting_*.php               voting signing, payload checks, state cache
+  restream.php               restream settings and state (var/restream/)
 router.php                   dev router for php -S (outside the docroot)
 site-config.php              admin passwords, operator role + branding overrides (untracked)
 site-config.example.php      template for site-config.php
@@ -39,12 +40,14 @@ rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
 var/game/                    game leaderboards, run tokens, audit log (gitignored)
 var/voting/                  cached public live-voting state (gitignored)
+var/restream/                restream config (0600), state and log (gitignored)
 deploy/production/           production units, scripts, hls-view-counter patch
 media/mf11.mp4               looping source for the local test stream
 docker/php/                  PHP 8.5-FPM image
 docker/nginx/                nginx image and config
 docker/stream/               ffmpeg image for the looping HLS encoder
 docker/recorder/             hourly ffmpeg recorder and local-only record-cut script
+docker/restream/             optional local restream sidecar image
 docker-compose.yml
 Makefile
 ```
@@ -119,6 +122,17 @@ While the stream is live, `/` mirrors the open voting of the events site. The `V
 - The cache is per alias in `var/voting/state.json`; it stores only public fields, never per-user votes. Requests to events are signed with HMAC-SHA256 over `"stream-live-voting\n" . <raw body>` using `chatSsoSecret`, so the stream clock must stay within ±300 seconds of the events clock.
 - `/admin` → Voting is available to the owner and the operator. It toggles voting and shows the alias read-only; the owner edits the alias in Branding.
 
+## Restream
+
+The live feed can be restreamed to Twitch (or any RTMP target) without transcoding. A systemd-supervised shell loop (`deploy/production/stream-restream.sh`) pulls `rtmp://127.0.0.1/<app>/<stream-key>` and pushes it with `-c copy`; nginx-rtmp allows that local playback with `allow play 127.0.0.1;` while keeping `deny play all;` for everyone else.
+
+- Config and state live in `var/restream/` above the docroot: `config` holds the toggle, the RTMP URL and the stream key (written by `/admin`, mode 0600), `state` is read by `/admin`, and `restream.log` is capped at 1 MB by the supervisor.
+- `/admin` → Restream: toggle, URL (default `rtmp://live.twitch.tv/app`), stream key with mask/Show/Copy, status, uptime, last error and a log tail. Both the owner and the operator may use it. Saving restarts a running push; enabling with an empty key is refused.
+- The push exists only while the stream is live: it waits for the publisher, reconnects with a 2→30 s backoff, and stops when the stream ends. There is no public UI.
+- Local: `make restream-up` starts the optional compose profile, which runs the same script against `http://nginx/hls/main.m3u8` (the local nginx has no RTMP module).
+
+See `PRODUCTION.md` → 17 for the one-time root install and verification.
+
 ## Routes
 
 | URL | Served by |
@@ -126,7 +140,7 @@ While the stream is live, `/` mirrors the open voting of the events site. The `V
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
-| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game / Voting (+ owner-only Settings); the operator role gets read-only Branding, the Voting toggle and no Settings (direct link only) |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game / Voting / Restream (+ owner-only Settings); the operator role gets read-only Branding, the Voting and Restream tabs and no Settings (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
 | `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
@@ -136,11 +150,12 @@ While the stream is live, `/` mirrors the open voting of the events site. The `V
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game, two voting) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`, `bash tests/admin_role_test.sh`, `bash tests/voting_markup_test.sh`, `bash tests/voting_ui_test.sh`, `bash tests/voting_api_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game, two voting, one restream) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`, `bash tests/admin_role_test.sh`, `bash tests/restream_supervisor_test.sh`, `bash tests/voting_markup_test.sh`, `bash tests/voting_ui_test.sh`, `bash tests/voting_api_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check; `restream_supervisor_test.sh` needs `ffmpeg`. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
 
 ## Notes
 
 - Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
+- The Twitch restream is a separate systemd unit `stream-restream`; it stays off until enabled in `/admin` → Restream. It pulls the local RTMP feed, so nginx-rtmp must keep `allow play 127.0.0.1;`.
 - Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, the operator toggle and the operator password: an operator signs in with that password and gets Recordings, Chat, Game and Voting moderation (including the voting switch), a read-only Branding view, and no Settings.
