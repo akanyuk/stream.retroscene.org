@@ -82,5 +82,15 @@ assert_same('cookie rejects bad base64 payload', null, chatCookieDecode($badCook
 assert_same('cookie rejects non-numeric uid', null, chatCookieDecode(chatCookieEncode(['uid' => 'abc', 'name' => 'Test User', 'exp' => 2000], $secret), $secret, 1000));
 assert_same('cookie rejects missing name', null, chatCookieDecode(chatCookieEncode(['uid' => 7, 'exp' => 2000], $secret), $secret, 1000));
 
+$opClaims = ['uid' => 7, 'name' => 'Test User', 'exp' => 2000, 'op' => 1, 'op_alias' => 'demo', 'op_exp' => 1500];
+assert_same('operator active', true, chatOperatorActive($opClaims, 'demo', 1400));
+assert_same('operator expires at op_exp', false, chatOperatorActive($opClaims, 'demo', 1500));
+assert_same('operator rejects another alias', false, chatOperatorActive($opClaims, 'other', 1400));
+assert_same('operator requires the claim', false, chatOperatorActive($cookieClaims, 'demo', 1000));
+assert_same('operator rejects a non-numeric op_exp', false,
+    chatOperatorActive(['uid' => 7, 'name' => 'x', 'exp' => 2000, 'op' => 1, 'op_alias' => 'demo', 'op_exp' => '1500'], 'demo', 1400));
+assert_same('operator rejects a non-string alias', false,
+    chatOperatorActive(['uid' => 7, 'name' => 'x', 'exp' => 2000, 'op' => 1, 'op_alias' => 7, 'op_exp' => 1500], 'demo', 1400));
+
 echo "# assertions: $assertions, failures: $failures\n";
 exit($failures === 0 ? 0 : 1);

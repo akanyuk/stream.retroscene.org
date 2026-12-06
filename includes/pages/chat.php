@@ -133,15 +133,26 @@ function chatSessionFromCookie(string $secret, int $now): ?array {
                 return null;
         }
         $session = chatCookieDecode($value, $secret, $now);
-        if ($session === null || !isset($session['uid'], $session['name'])) {
+        if ($sessionValue === null || !isset($sessionValue['uid'], $sessionValue['name'])) {
                 return null;
         }
-        $uid = (int) $session['uid'];
-        $name = (string) $session['name'];
+        $uid = (int) $sessionValue['uid'];
+        $name = (string) $sessionValue['name'];
         if ($uid <= 0 || $name === '') {
                 return null;
         }
-        return array('uid' => $uid, 'name' => $name);
+        $session = array('uid' => $uid, 'name' => $name);
+        // Operator claims are optional; chatOperatorActive validates them.
+        if (isset($sessionValue['op'])) {
+                $session['op'] = $sessionValue['op'];
+        }
+        if (isset($sessionValue['op_alias'])) {
+                $session['op_alias'] = $sessionValue['op_alias'];
+        }
+        if (isset($sessionValue['op_exp'])) {
+                $session['op_exp'] = $sessionValue['op_exp'];
+        }
+        return $session;
 }
 
 /**
@@ -264,8 +275,8 @@ case 'post':
         if ($session === null) {
                 chatRespond(401, array('error' => 'Not authenticated'));
         }
-        $uid = (int) $session['uid'];
-        $name = (string) $session['name'];
+        $uid = (int) $sessionValue['uid'];
+        $name = (string) $sessionValue['name'];
 
         $body = chatJsonBody();
         $text = isset($body['text']) ? $body['text'] : null;
