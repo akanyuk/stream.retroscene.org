@@ -6,8 +6,8 @@
 set -euo pipefail
 
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STREAM_PORT="${OPERATOR_STREAM_PORT:-8151}"
-EVENTS_PORT="${OPERATOR_EVENTS_PORT:-8152}"
+STREAM_PORT="${OPERATOR_STREAM_PORT:-8157}"
+EVENTS_PORT="${OPERATOR_EVENTS_PORT:-8158}"
 BASE="http://127.0.0.1:$STREAM_PORT"
 EVENTS="http://127.0.0.1:$EVENTS_PORT"
 SECRET="operator-test-secret-0123456789"
@@ -17,6 +17,8 @@ EVENTS_SRV=""
 cleanup() {
   [ -n "$STREAM_SRV" ] && kill "$STREAM_SRV" 2>/dev/null || true
   [ -n "$EVENTS_SRV" ] && kill "$EVENTS_SRV" 2>/dev/null || true
+  [ -n "$STREAM_SRV" ] && wait "$STREAM_SRV" 2>/dev/null || true
+  [ -n "$EVENTS_SRV" ] && wait "$EVENTS_SRV" 2>/dev/null || true
   rm -rf "$TMP"
 }
 trap cleanup EXIT
@@ -136,4 +138,8 @@ grep -q "data-operator" "$ROOT/public_html/assets/js/chat.js" || { echo "not ok 
 grep -q "operator" "$ROOT/public_html/assets/js/chat.js" || { echo "not ok - chat.js does not read the operator flag"; exit 1; }
 echo "ok - chat.js reads the operator flag"
 
+[ -n "$STREAM_SRV" ] && kill "$STREAM_SRV" 2>/dev/null || true
+[ -n "$EVENTS_SRV" ] && kill "$EVENTS_SRV" 2>/dev/null || true
+STREAM_SRV=""
+EVENTS_SRV=""
 echo "operator api complete"
