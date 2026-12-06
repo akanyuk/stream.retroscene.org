@@ -420,7 +420,8 @@ cat >"$HARNESS_FILE" <<'HTML'
 <html lang="en">
 <head><meta charset="utf-8"><title>Voting close harness</title></head>
 <body data-popup-before="unknown" data-popup-after-close="unknown"
-      data-popup-after-change="unknown" data-title-after-change="unknown">
+      data-popup-after-change="unknown" data-title-after-change="unknown"
+      data-more-in-title="unknown">
 <iframe id="voting-frame" src="/" width="1280" height="720"></iframe>
 <script>
 (function () {
@@ -447,6 +448,11 @@ cat >"$HARNESS_FILE" <<'HTML'
           return;
         }
         document.body.setAttribute('data-popup-before', state(popup));
+        var more = title.querySelector('.voting-popup-more-link');
+        document.body.setAttribute(
+          'data-more-in-title',
+          more && title.textContent.indexOf('+1 more work') !== -1 ? 'yes' : 'no'
+        );
         close.click();
         window.setTimeout(function () {
           document.body.setAttribute('data-popup-after-close', state(popup));
@@ -464,7 +470,8 @@ cat >"$HARNESS_FILE" <<'HTML'
                     'data-popup-after-change', state(popup)
                   );
                   document.body.setAttribute(
-                    'data-title-after-change', title.textContent
+                    'data-title-after-change',
+                    title.firstChild ? title.firstChild.textContent : title.textContent
                   );
                 }, 1300);
               });
@@ -492,6 +499,8 @@ run_url "$BASE/$(basename "$HARNESS_FILE")" 12000 "1280,720" \
     "$TMP/dom-close.html" close
 grep -q 'data-popup-before="visible"' "$TMP/dom-close.html" \
     || fail 'the popup must show the current work before the close click'
+grep -q 'data-more-in-title="yes"' "$TMP/dom-close.html" \
+    || fail 'the +N more link is not inline in the work title'
 grep -q 'data-popup-after-close="hidden"' "$TMP/dom-close.html" \
     || fail 'the close button did not hide the current card'
 grep -q 'data-popup-after-change="visible"' "$TMP/dom-close.html" \
@@ -784,6 +793,14 @@ cat >"$LAYOUT_FILE" <<'HTML'
 <div id="offline-panel" hidden></div>
 <div id="voting-toast" class="voting-toast" role="status" aria-live="polite" hidden></div>
 <script>
+window.__pagePointerdowns = 0;
+window.__pageClicks = 0;
+document.addEventListener('pointerdown', function () {
+  window.__pagePointerdowns += 1;
+});
+document.addEventListener('click', function () {
+  window.__pageClicks += 1;
+});
 window.streamIsOnline = true;
 window.streamVoting = {
   enabled: true,
@@ -808,7 +825,9 @@ cat >"$HARNESS_FILE" <<'HTML'
 <body data-popup-position="unknown" data-popup-top="unknown"
       data-card-bg="unknown" data-card-border="unknown"
       data-scale-display="unknown" data-scale-columns="unknown"
-      data-compact="unknown" data-chat-width="unknown">
+      data-compact="unknown" data-chat-width="unknown"
+      data-popup-centered="unknown" data-page-pointerdowns="unknown"
+      data-page-clicks="unknown">
 <iframe id="voting-frame" src="/__LAYOUT__" width="__W__" height="__H__"></iframe>
 <script>
 (function () {
@@ -843,6 +862,28 @@ cat >"$HARNESS_FILE" <<'HTML'
         set('data-compact',
           popup.classList.contains('is-compact') ? 'yes' : 'no');
         set('data-chat-width', chat ? String(chat.clientWidth) : 'none');
+
+        var video = doc.querySelector('.live-video');
+        if (video) {
+          var popupRect = popup.getBoundingClientRect();
+          var videoRect = video.getBoundingClientRect();
+          var popupCenter = popupRect.left + popupRect.width / 2;
+          var videoCenter = videoRect.left + videoRect.width / 2;
+          set('data-popup-centered',
+            Math.abs(popupCenter - videoCenter) <= 1.5 ? 'yes' : 'no');
+        }
+
+        var pill = doc.getElementById('voting-popup-pill');
+        if (pill) {
+          pill.dispatchEvent(new win.PointerEvent('pointerdown', {
+            bubbles: true
+          }));
+          pill.dispatchEvent(new win.MouseEvent('click', {
+            bubbles: true
+          }));
+        }
+        set('data-page-pointerdowns', String(win.__pagePointerdowns));
+        set('data-page-clicks', String(win.__pageClicks));
       } catch (error) {
         set('data-popup-position', 'error');
       }
@@ -870,7 +911,13 @@ grep -q 'data-scale-display="flex"' "$TMP/dom-layout-desktop.html" \
     || fail 'the desktop scale is not a single flex row'
 grep -q 'data-compact="no"' "$TMP/dom-layout-desktop.html" \
     || fail 'the desktop card must not be compact'
-ok 'desktop keeps a fixed, opaque gold card with a one-row scale'
+grep -q 'data-popup-centered="yes"' "$TMP/dom-layout-desktop.html" \
+    || fail 'the desktop popup is not centered over the video column'
+grep -q 'data-page-pointerdowns="0"' "$TMP/dom-layout-desktop.html" \
+    || fail 'a popup pointerdown reached the page'
+grep -q 'data-page-clicks="0"' "$TMP/dom-layout-desktop.html" \
+    || fail 'a popup click reached the page'
+ok 'desktop keeps a fixed, opaque gold card centered over the video with a one-row scale'
 
 sed -i "s|width=\"1280\"|width=\"390\"|; s|height=\"720\"|height=\"844\"|" \
     "$HARNESS_FILE"
@@ -878,8 +925,12 @@ run_url "$BASE/$(basename "$HARNESS_FILE")" 8000 "390,844" \
     "$TMP/dom-layout-390.html" layout390
 grep -q 'data-popup-position="absolute"' "$TMP/dom-layout-390.html" \
     || fail 'the 390px popup is not absolute inside the chat column'
-grep -q 'data-popup-top="0px"' "$TMP/dom-layout-390.html" \
-    || fail 'the 390px popup does not hug the chat head'
+grep -q 'data-popup-top="8px"' "$TMP/dom-layout-390.html" \
+    || fail 'the 390px popup does not sit 8px below the chat top'
+grep -q 'data-page-pointerdowns="0"' "$TMP/dom-layout-390.html" \
+    || fail 'a popup pointerdown reached the page on mobile'
+grep -q 'data-page-clicks="0"' "$TMP/dom-layout-390.html" \
+    || fail 'a popup click reached the page on mobile'
 grep -q 'data-scale-display="grid"' "$TMP/dom-layout-390.html" \
     || fail 'the 390px scale is not the 5-column grid'
 columns="$(sed -n 's/.*data-scale-columns="\([^"]*\)".*/\1/p' \
@@ -902,6 +953,10 @@ grep -q 'data-chat-width="320"' "$TMP/dom-layout-320.html" \
     || fail 'the harness did not see a 320px chat column'
 grep -q 'data-popup-position="absolute"' "$TMP/dom-layout-320.html" \
     || fail 'the 320px popup is not absolute inside the chat column'
+grep -q 'data-page-pointerdowns="0"' "$TMP/dom-layout-320.html" \
+    || fail 'a popup pointerdown reached the page on a 320px screen'
+grep -q 'data-page-clicks="0"' "$TMP/dom-layout-320.html" \
+    || fail 'a popup click reached the page on a 320px screen'
 ok 'a 320px chat collapses the card to the compact pill'
 
 # --- Voting disabled ---------------------------------------------------------

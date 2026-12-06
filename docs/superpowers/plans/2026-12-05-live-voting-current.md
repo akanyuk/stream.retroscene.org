@@ -621,6 +621,12 @@ git commit -m "Sync votes and close the popup optimistically"
 
 ## Task S5: Popup placement, contrast and responsive scale
 
+> **User refinement (2026-12-06):** desktop popup is horizontally centered over
+> `.live-video` (not the viewport); mobile popup sits 8px below the chat top;
+> `+N more works` is inline in the work title; popup pointerdown/click are
+> isolated from page gesture handlers so expanding the pill cannot resume the
+> video.
+
 **Files:**
 - Modify: `public_html/assets/css/cover.css:515-780,1249-1400`
 - Modify: `tests/voting_ui_test.sh`

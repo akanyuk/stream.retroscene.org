@@ -107,11 +107,12 @@ plus:
 
 ## Placement and Visuals
 
-- Desktop: popup is `position: fixed`, top center, over the masthead, width up
+- Desktop: popup is `position: fixed`, horizontally centered over the video
+  column (measured from `.live-video`), top 8 px over the masthead, width up
   to 440 px, no layout shift. The wrapper ignores pointer events outside the
   card; z-index above the header.
 - Mobile/tablet (`max-width: 991.98px`): popup is absolutely positioned in the
-  chat column at `top: 0`, with side margins, over `.chat-head`, z-index above
+  chat column at `top: 8px`, with side margins, over `.chat-head`, z-index above
   the chat. Works in portrait and landscape.
 - Mobile type:
   - chat panel width `>= 360px`: full card immediately;
@@ -120,6 +121,9 @@ plus:
   - the pill expands on tap/Enter.
 - Desktop scale: one flex row, buttons share the width; horizontal scroll when
   a custom option set overflows. Offcanvas and mobile keep a 5-column grid.
+- The `+N more works` link sits inline at the end of the work title.
+- Pointerdown/click inside the popup must not reach page gesture handlers:
+  expanding the compact pill must not resume or unmute the video.
 - Card contrast: opaque `#141414` background, 1 px gold border, deep shadow,
   no `backdrop-filter`. Current work gets a thin gold left stripe. The compact
   pill uses the same background and border.

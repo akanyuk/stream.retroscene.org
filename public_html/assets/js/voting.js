@@ -37,6 +37,7 @@
   var closeButton = popup.querySelector('.voting-popup-close');
   var offlinePanel = document.getElementById('offline-panel');
   var chatPanel = document.getElementById('chat-panel');
+  var liveVideo = document.querySelector('.live-video');
 
   var stateUrl = config.stateUrl;
   var pollMs = typeof config.pollMs === 'number' && config.pollMs > 0
@@ -101,6 +102,24 @@
       'is-compact',
       compact && isMobile() && !isWideChat()
     );
+  }
+
+  /**
+   * On desktop the popup is centered over the video column, not the whole
+   * viewport: the chat column makes the viewport center visibly off.
+   */
+  function positionPopup() {
+    if (isMobile() || !liveVideo) {
+      popup.style.left = '';
+      popup.style.right = '';
+      return;
+    }
+    var rect = liveVideo.getBoundingClientRect();
+    if (!rect.width) {
+      return;
+    }
+    popup.style.left = (rect.left + rect.width / 2) + 'px';
+    popup.style.right = 'auto';
   }
 
   function setStatus(text) {
@@ -346,27 +365,35 @@
   }
 
   function renderMore() {
-    if (!moreEl) {
+    if (moreEl) {
+      clearNode(moreEl);
+      moreEl.hidden = true;
+    }
+    if (!titleEl) {
       return;
     }
-    clearNode(moreEl);
+    var old = titleEl.querySelector('.voting-popup-more-link');
+    if (old) {
+      old.remove();
+    }
     var total = votingState && votingState.works
       ? votingState.works.length
       : 0;
     var extra = currentWork() ? total - 1 : total;
     if (extra <= 0) {
-      moreEl.hidden = true;
       return;
     }
-    moreEl.hidden = false;
     var link = document.createElement('button');
     link.type = 'button';
-    link.className = 'voting-popup-more-link';
+    link.className = 'voting-popup-more-link voting-popup-more-inline';
     link.textContent = '+' + extra + (extra === 1 ? ' more work' : ' more works');
-    link.addEventListener('click', function () {
+    link.addEventListener('click', function (event) {
+      event.preventDefault();
+      event.stopPropagation();
       openPanel(panel);
     });
-    moreEl.appendChild(link);
+    titleEl.appendChild(document.createTextNode(' '));
+    titleEl.appendChild(link);
   }
 
   function startAnnouncement(type, key) {
@@ -1007,11 +1034,13 @@
       mobileQuery.addEventListener('change', function () {
         compact = defaultCompact();
         applyCompact();
+        positionPopup();
       });
     } else if (typeof mobileQuery.addListener === 'function') {
       mobileQuery.addListener(function () {
         compact = defaultCompact();
         applyCompact();
+        positionPopup();
       });
     }
   }
@@ -1030,6 +1059,24 @@
       applyCompact();
     }).observe(chatPanel);
   }
+
+  if (liveVideo && window.ResizeObserver) {
+    new ResizeObserver(positionPopup).observe(liveVideo);
+  }
+  window.addEventListener('resize', positionPopup);
+  window.addEventListener('scroll', positionPopup, { passive: true });
+  window.addEventListener('load', positionPopup);
+  positionPopup();
+
+  // Keep popup interactions from reaching page-level gesture handlers (for
+  // example the autoplay-unmute listener), so expanding the pill cannot
+  // resume or unmute the video behind it.
+  popup.addEventListener('pointerdown', function (event) {
+    event.stopPropagation();
+  });
+  popup.addEventListener('click', function (event) {
+    event.stopPropagation();
+  });
 
   popup.addEventListener('mouseenter', pauseAnnouncement);
   popup.addEventListener('mouseleave', function () {
