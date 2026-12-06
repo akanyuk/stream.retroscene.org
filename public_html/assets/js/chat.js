@@ -43,6 +43,7 @@
     submitting: false,
     authPending: null,
     authed: null,
+    operator: false,
     online: [],
     onlineView: false,
     presenceTimer: null,
@@ -485,6 +486,8 @@
       return;
     }
 
+    applyOperator(payload.operator === true);
+
     var messages = Array.isArray(payload.messages) ? payload.messages : [];
     var deletedIds = Array.isArray(payload.deleted) ? payload.deleted : [];
     var epoch = payload.epoch == null ? '' : String(payload.epoch);
@@ -602,6 +605,24 @@
     }
   }
 
+  /**
+   * Applies the operator flag from the server payload and exposes it for the
+   * moderation UI that will be added later.
+   */
+  function applyOperator(value) {
+    state.operator = value === true;
+    var root = document.documentElement;
+    if (state.operator) {
+      root.setAttribute('data-operator', '1');
+    } else {
+      root.removeAttribute('data-operator');
+    }
+    if (!window.streamChat || typeof window.streamChat !== 'object') {
+      window.streamChat = {};
+    }
+    window.streamChat.operator = state.operator;
+  }
+
   function showComposer() {
     var nearBottom = isNearBottom();
     state.authed = true;
@@ -672,6 +693,7 @@
       if (!payload || !payload.user) {
         throw new Error('shape');
       }
+      applyOperator(payload.operator === true);
       showComposer();
       return true;
     }).catch(function () {
