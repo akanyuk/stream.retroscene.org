@@ -1,8 +1,8 @@
 #!/bin/bash
 set -u
 
-PLAYLIST="${HLS_PLAYLIST:-/data/stream.retroscene.org/hls/main.m3u8}"
-REC_DIR="${REC_DIR:-/data/stream.retroscene.org/rec}"
+PLAYLIST="${HLS_PLAYLIST:-/data/retroscene/stream.retroscene.org/hls/main.m3u8}"
+REC_DIR="${REC_DIR:-/data/retroscene/stream.retroscene.org/rec}"
 INTERVAL="${RECORD_INTERVAL:-3600}"
 PREFIX="${REC_PREFIX:-stream}"
 STALE="${HLS_STALE:-20}"

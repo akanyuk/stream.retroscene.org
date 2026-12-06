@@ -7,8 +7,8 @@ Wants=nginx.service
 Type=simple
 User=www-data
 Group=www-data
-Environment=HLS_PLAYLIST=/data/stream.retroscene.org/hls/main.m3u8
-Environment=REC_DIR=/data/stream.retroscene.org/rec
+Environment=HLS_PLAYLIST=/data/retroscene/stream.retroscene.org/hls/main.m3u8
+Environment=REC_DIR=/data/retroscene/stream.retroscene.org/rec
 Environment=RECORD_INTERVAL=3600
 Environment=HLS_STALE=20
 Environment=REC_PREFIX=stream

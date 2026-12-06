@@ -7,7 +7,7 @@ Wants=nginx.service
 Type=simple
 User=www-data
 Group=www-data
-Environment=RESTREAM_DIR=/data/stream.retroscene.org/var/restream
+Environment=RESTREAM_DIR=/data/retroscene/stream.retroscene.org/var/restream
 Environment=RESTREAM_LOG_MAX=1048576
 Environment=RESTREAM_BACKOFF_MAX=30
 # RESTREAM_SOURCE is set here on production, for example:

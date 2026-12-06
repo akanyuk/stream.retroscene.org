@@ -10,7 +10,7 @@
 # The stream key never reaches the log: log lines carry the base URL only.
 set -u
 
-DIR="${RESTREAM_DIR:-/data/stream.retroscene.org/var/restream}"
+DIR="${RESTREAM_DIR:-/data/retroscene/stream.retroscene.org/var/restream}"
 SOURCE="${RESTREAM_SOURCE:-}"
 CONFIG="$DIR/config"
 STATE="$DIR/state"
