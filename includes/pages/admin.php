@@ -747,6 +747,7 @@ if (!$role) {
         <input class="form-control" type="password" id="password" name="password" required autofocus autocomplete="current-password">
         <button class="btn btn-primary mt-3" type="submit">Log in</button>
 </form>
+<p class="mt-3 mb-0"><a href="/">Back to the site</a></p>
 <?php
         adminPageEnd();
         exit;
@@ -792,11 +793,14 @@ adminPageStart('Stream admin');
 ?>
 <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h4 mb-0">Stream admin</h1>
-        <form method="post" action="/admin" class="m-0">
-                <input type="hidden" name="action" value="logout">
-                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                <button class="btn btn-sm btn-outline-light" type="submit">Log out</button>
-        </form>
+        <div class="d-flex align-items-center gap-2">
+                <a class="btn btn-sm btn-outline-light" href="/">View site</a>
+                <form method="post" action="/admin" class="m-0">
+                        <input type="hidden" name="action" value="logout">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm btn-outline-light" type="submit">Log out</button>
+                </form>
+        </div>
 </div>
 <?php adminRenderFlash($flash); ?>
 <div class="admin-tabs" role="tablist" aria-label="Admin sections">
