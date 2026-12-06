@@ -85,6 +85,15 @@ cookie_from_headers() {
   grep -i '^set-cookie: stream_chat=' "$TMP/headers" | sed 's/^[Ss]et-[Cc]ookie: stream_chat=//' | cut -d';' -f1 | tr -d '\r' | tail -1
 }
 
+cookie_claim() { # value key expected
+  ROOT="$ROOT" COOKIE="$1" SECRET="$SECRET" KEY="$2" EXPECTED="$3" php -r '
+    require getenv("ROOT") . "/includes/chat_token.php";
+    $c = chatCookieDecode(getenv("COOKIE"), getenv("SECRET"), time());
+    $actual = is_array($c) && array_key_exists(getenv("KEY"), $c) ? $c[getenv("KEY")] : null;
+    exit($actual === (int) getenv("EXPECTED") ? 0 : 1);
+  '
+}
+
 json_flag() {
   php -r '$d=json_decode(stream_get_contents(STDIN), true); exit(!empty($d["operator"]) ? 0 : 1);'
 }
@@ -107,22 +116,40 @@ AUTH="$(auth 7)"
 if printf '%s' "$AUTH" | json_flag; then echo "not ok - a non-manager stays a viewer"; exit 1; fi
 echo "ok - a non-manager stays a viewer"
 
-# A near-expiry grant is rechecked by presence; a revoked manager loses op.
-REVOKED="$(ROOT="$ROOT" SECRET="$SECRET" php -r '
-  require getenv("ROOT") . "/includes/chat_token.php";
-  echo chatCookieEncode([
-    "uid" => 42, "name" => "Pilot", "exp" => time() + 3600,
-    "op" => 1, "op_alias" => "demo", "op_exp" => time() + 5,
-  ], getenv("SECRET"));
-')"
-echo '{"42":false,"7":false}' >"$TMP/mode.json"
-STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=presence" \
-  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "Cookie: stream_chat=$REVOKED")"
+# A near-expiry grant is rechecked by presence. A manager keeps op and gets a
+# fresh op_exp; a revoked manager loses op. Both cases inspect the Set-Cookie
+# the server actually sends, not a stale header file.
+near_cookie() {
+  ROOT="$ROOT" SECRET="$SECRET" php -r '
+    require getenv("ROOT") . "/includes/chat_token.php";
+    echo chatCookieEncode([
+      "uid" => 42, "name" => "Pilot", "exp" => time() + 3600,
+      "op" => 1, "op_alias" => "demo", "op_exp" => time() + 5,
+    ], getenv("SECRET"));
+  '
+}
+presence() { # cookie
+  curl -s -o /dev/null -D "$TMP/headers" -w '%{http_code}' -X POST "$BASE/api/chat?action=presence" \
+    -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H "Cookie: stream_chat=$1"
+}
+
+echo '{"42":true,"7":false}' >"$TMP/mode.json"
+STATUS="$(presence "$(near_cookie)")"
 [ "$STATUS" = "204" ] || { echo "not ok - presence refreshes the grant (got $STATUS)"; exit 1; }
 NEW_COOKIE="$(cookie_from_headers)"
 [ -n "$NEW_COOKIE" ] || { echo "not ok - presence reissues the cookie"; exit 1; }
+[ "$NEW_COOKIE" != "$(near_cookie)" ] || { echo "not ok - presence sends a new cookie"; exit 1; }
+cookie_claim "$NEW_COOKIE" op 1 || { echo "not ok - a manager keeps op after the refresh"; exit 1; }
+echo "ok - a manager keeps the grant after the refresh"
+
+echo '{"42":false,"7":false}' >"$TMP/mode.json"
+STATUS="$(presence "$(near_cookie)")"
+[ "$STATUS" = "204" ] || { echo "not ok - presence handles a revoked manager (got $STATUS)"; exit 1; }
+NEW_COOKIE="$(cookie_from_headers)"
+[ -n "$NEW_COOKIE" ] || { echo "not ok - presence reissues the cookie on revoke"; exit 1; }
+if cookie_claim "$NEW_COOKIE" op 1; then echo "not ok - a revoked manager loses the grant"; exit 1; fi
 HISTORY="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" -H "Cookie: stream_chat=$NEW_COOKIE")"
-if printf '%s' "$HISTORY" | json_flag; then echo "not ok - a revoked manager loses the grant"; exit 1; fi
+if printf '%s' "$HISTORY" | json_flag; then echo "not ok - history reports the revoked manager"; exit 1; fi
 echo "ok - a revoked manager loses the grant"
 
 # An unreachable events site never grants operator rights and never blocks chat.

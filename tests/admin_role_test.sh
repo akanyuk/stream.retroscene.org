@@ -24,6 +24,7 @@ return array(
         'gameTitle' => 'TEST',
         'gameDayTimezone' => 'Europe/Moscow',
         'eventAlias' => 'role-test',
+        'chatEventsUrl' => 'http://127.0.0.1:1',
         'chatEnabled' => true,
         'chatSsoSecret' => '$SECRET',
 );
@@ -178,6 +179,7 @@ LOGOUT_HEADERS="$(curl -s -D - -o /dev/null -b "$OPJAR" -c "$OPJAR" -X POST "$BA
         --data-urlencode 'action=logout' --data-urlencode "csrf=$LOGOUT_TOKEN")"
 expect_match "$(printf '%s' "$LOGOUT_HEADERS" | head -1)" '303' 'operator logs out'
 expect_match "$LOGOUT_HEADERS" 'stream_chat=deleted' 'operator logout expires the chat cookie'
+expect_match "$LOGOUT_HEADERS" 'Location: http://127.0.0.1:1/\?action=logout' 'operator logout ends the events session'
 
 # The owner edits the alias; the config follows.
 STATUS="$(post "$OWNER" save_settings --data-urlencode 'eventAlias=new-alias')"

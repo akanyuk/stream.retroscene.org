@@ -256,6 +256,16 @@ function adminEventAlias($config) {
 }
 
 /**
+ * Browser-facing events base URL, preferring the admin config snapshot.
+ */
+function adminEventsBase($config, $const) {
+        $base = isset($config['chatEventsUrl']) && is_string($config['chatEventsUrl'])
+                ? $config['chatEventsUrl']
+                : (isset($const['chatEventsUrl']) ? (string) $const['chatEventsUrl'] : '');
+        return rtrim($base, '/');
+}
+
+/**
  * Derives an operator session from the signed chat cookie.
  *
  * Returns ['uid' => int, 'name' => string] when the cookie carries a live
@@ -490,14 +500,23 @@ if ($requestMethod === 'POST') {
 
         if ($action === 'logout') {
                 if (!$isOwner) {
-                        // Drop the chat grant too; otherwise the same cookie
-                        // would immediately sign the operator back in.
+                        // Drop the local grant and end the events session too:
+                        // the live page silently re-authenticates on load, so
+                        // clearing only this cookie would sign the operator
+                        // straight back in.
                         setcookie('stream_chat', '', array(
                                 'expires' => time() - 42000,
                                 'path' => '/',
                                 'httponly' => true,
                                 'samesite' => 'Lax',
                         ));
+                        adminDestroySession();
+                        $eventsBase = adminEventsBase($config, $const);
+                        if ($eventsBase !== '') {
+                                header('Location: ' . $eventsBase . '/?action=logout', true, 303);
+                                exit;
+                        }
+                        adminRedirect('/');
                 }
                 adminDestroySession();
                 adminRedirect('/');
@@ -744,10 +763,7 @@ $role = adminAuthed();
 $operatorSession = $role ? null : adminOperatorFromCookie($config, time());
 $isOwner = $role === 'owner';
 $isOperator = $isOwner || $operatorSession !== null;
-$eventsBase = (isset($config['chatEventsUrl']) && is_string($config['chatEventsUrl']) && $config['chatEventsUrl'] !== '')
-        ? $config['chatEventsUrl']
-        : (string) $const['chatEventsUrl'];
-$eventsBase = rtrim($eventsBase, '/');
+$eventsBase = adminEventsBase($config, $const);
 $eventsReady = !empty($config['chatEnabled']) && !empty($config['chatSsoSecret']);
 $flash = adminTakeFlash();
 $csrf = adminCsrf();
