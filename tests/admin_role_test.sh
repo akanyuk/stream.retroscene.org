@@ -29,7 +29,7 @@ return array(
 );
 PHP
 
-STREAM_ADMIN_CONFIG="$CONFIG" \
+STREAM_ADMIN_CONFIG="$CONFIG" RESTREAM_DIR="$TMP/restream" \
         php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" "$ROOT/router.php" \
         >"$TMP/server.log" 2>&1 &
 SRV=$!
@@ -99,6 +99,9 @@ expect_contains "$OWNER_BODY" 'id="operator-current-password"' 'owner can reveal
 expect_match "$OWNER_BODY" 'type="password"[^>]*id="operator-current-password"|id="operator-current-password"[^>]*type="password"' 'current operator password is masked'
 expect_contains "$OWNER_BODY" 'data-admin-tab="voting"' 'owner sees the Voting tab'
 expect_contains "$OWNER_BODY" 'value="voting_toggle"' 'owner gets the voting toggle'
+expect_contains "$OWNER_BODY" 'data-admin-tab="restream"' 'owner sees the Restream tab'
+expect_contains "$OWNER_BODY" 'value="restream_save"' 'owner gets the restream form'
+expect_contains "$OWNER_BODY" 'id="restreamKey"' 'owner can see the stream key field'
 expect_contains "$OWNER_BODY" "activate('branding', false)" 'owner lands on Branding by default'
 
 # The operator sees Recordings, Chat and Game, but no Settings and no writes.
@@ -108,6 +111,9 @@ expect_contains "$OPERATOR_BODY" 'data-admin-tab="recordings"' 'operator sees Re
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="game"' 'operator sees Game'
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="voting"' 'operator sees the Voting tab'
 expect_contains "$OPERATOR_BODY" 'value="voting_toggle"' 'operator gets the voting toggle'
+expect_contains "$OPERATOR_BODY" 'data-admin-tab="restream"' 'operator sees the Restream tab'
+expect_contains "$OPERATOR_BODY" 'value="restream_save"' 'operator gets the restream form'
+expect_contains "$OPERATOR_BODY" 'id="restreamKey"' 'operator can see the stream key field'
 expect_missing "$OPERATOR_BODY" 'data-admin-tab="settings"' 'operator has no Settings tab'
 expect_missing "$OPERATOR_BODY" 'value="save"' 'operator has no Branding save form'
 expect_missing "$OPERATOR_BODY" 'value="chat_toggle"' 'operator has no chat toggle'
@@ -124,6 +130,21 @@ expect_status "$STATUS" 303 'operator may use recording actions'
 
 STATUS="$(post "$OPERATOR" voting_toggle)"
 expect_status "$STATUS" 303 'operator may toggle live voting'
+
+STATUS="$(post "$OPERATOR" restream_save --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live' --data-urlencode 'restreamKey=live_test')"
+expect_status "$STATUS" 303 'operator may save restream settings'
+expect_status "$(head -n 1 "$TMP/restream/config" 2>/dev/null)" 0 'saved restream stays disabled by default'
+expect_status "$(sed -n 3p "$TMP/restream/config" 2>/dev/null)" live_test 'saved stream key is stored'
+
+STATUS="$(post "$OPERATOR" restream_save --data-urlencode 'restreamEnabled=1' --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live')"
+expect_status "$STATUS" 303 'enabling without a key is refused'
+expect_contains "$(dashboard "$OPERATOR")" 'Set a stream key first.' 'missing key is reported'
+expect_status "$(head -n 1 "$TMP/restream/config")" 0 'config stays disabled without a key'
+
+STATUS="$(post "$OPERATOR" restream_save --data-urlencode 'restreamEnabled=1' --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live' --data-urlencode 'restreamKey=live_test')"
+expect_status "$STATUS" 303 'operator may enable restream'
+expect_status "$(head -n 1 "$TMP/restream/config")" 1 'config records the enabled flag'
+
 STATUS="$(post "$OPERATOR" save --data-urlencode 'titlePrefix=x' --data-urlencode 'header=x' --data-urlencode 'gameTitle=x')"
 expect_status "$STATUS" 403 'operator still cannot save branding'
 

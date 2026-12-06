@@ -4,6 +4,7 @@ if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
 // Admin UI: reachable only by its direct link (/admin); no navigation entry points here.
 define('RECORDINGS_FUNCTIONS', true);
 require __DIR__.'/../format.php';
+require __DIR__.'/../restream.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
 const ADMIN_IDLE = 3600;
@@ -624,6 +625,25 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'restream_save') {
+                $candidate = array(
+                        'enabled' => !empty($_POST['restreamEnabled']),
+                        'url' => isset($_POST['restreamUrl']) && is_string($_POST['restreamUrl']) ? $_POST['restreamUrl'] : '',
+                        'key' => isset($_POST['restreamKey']) && is_string($_POST['restreamKey']) ? $_POST['restreamKey'] : '',
+                );
+                $errors = restreamValidate($candidate);
+                if ($errors) {
+                        adminFlash('danger', implode(' ', $errors));
+                        adminRedirect();
+                }
+                if (!restreamSave($candidate)) {
+                        adminFlash('danger', 'Cannot write restream settings. Check the permissions of var/restream.');
+                        adminRedirect();
+                }
+                adminFlash('success', !empty($candidate['enabled']) ? 'Restream enabled.' : 'Restream disabled.');
+                adminRedirect();
+        }
+
         if ($action === 'chat_delete') {
                 $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
                 if ($id <= 0) {
@@ -749,6 +769,19 @@ $chatEnabled = !empty($config['chatEnabled']);
 $votingEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['votingEnabled'] : true;
 $votingAlias = (isset($config['votingEventAlias']) && is_string($config['votingEventAlias'])) ? trim($config['votingEventAlias']) : '';
 
+$restream = restreamLoad();
+$restreamState = restreamStatus();
+$restreamLog = adminTail(restreamDir() . '/restream.log');
+$restreamLabels = array(
+        'running' => 'Restreaming',
+        'waiting' => 'Waiting for stream',
+        'error' => 'Error — retrying',
+        'off' => 'Disabled',
+        'stale' => 'Not running (service stopped or not installed)',
+        'unknown' => 'Not running (no state yet)',
+);
+$restreamLabel = isset($restreamLabels[$restreamState['state']]) ? $restreamLabels[$restreamState['state']] : 'Unknown';
+
 $gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
 $gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
 $gameAlltime = gameStoreRead(gameStoreDir(), 'alltime', time(), $const['gameDayTimezone']);
@@ -772,6 +805,7 @@ adminPageStart('Stream admin');
         <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
         <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
         <button type="button" class="admin-tab" id="admin-tab-voting" data-admin-tab="voting" role="tab" aria-controls="admin-panel-voting" aria-selected="false">Voting</button>
+        <button type="button" class="admin-tab" id="admin-tab-restream" data-admin-tab="restream" role="tab" aria-controls="admin-panel-restream" aria-selected="false">Restream</button>
 <?php if ($isOwner): ?>
         <button type="button" class="admin-tab" id="admin-tab-settings" data-admin-tab="settings" role="tab" aria-controls="admin-panel-settings" aria-selected="false">Settings</button>
 <?php endif; ?>
@@ -1069,6 +1103,86 @@ adminPageStart('Stream admin');
                 Chat SSO is not available, so live voting stays off on the live page until chat is configured and enabled.
         </div>
 <?php endif; ?>
+</section>
+<section id="admin-panel-restream" class="admin-panel" data-admin-panel="restream" role="tabpanel" aria-labelledby="admin-tab-restream" hidden>
+        <h2 class="h5 mb-3">Restream</h2>
+        <div class="admin-card mb-3">
+                <p class="mb-0">Restream is <strong><?php echo adminEsc($restreamLabel)?></strong>.</p>
+<?php if ($restreamState['since'] > 0): ?>
+                <p class="mb-0 text-white-50">Since <?php echo adminEsc(date('Y-m-d H:i:s', $restreamState['since']))?>.</p>
+<?php endif; ?>
+<?php if ($restreamState['last_error'] !== '' && $restreamState['last_error_at'] > 0): ?>
+                <p class="mb-0 text-danger">Last error at <?php echo adminEsc(date('Y-m-d H:i:s', $restreamState['last_error_at']))?>: <?php echo adminEsc($restreamState['last_error'])?></p>
+<?php endif; ?>
+                <p class="form-text mb-0">The status is read when this page loads. The restream follows the live stream and reconnects on its own.</p>
+                <a class="btn btn-sm btn-outline-light mt-3" href="/admin#restream">Refresh</a>
+        </div>
+        <form method="post" action="/admin" class="admin-card">
+                <input type="hidden" name="action" value="restream_save">
+                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                <div class="form-check mb-3">
+                        <input class="form-check-input" type="checkbox" id="restreamEnabled" name="restreamEnabled" value="1"<?php echo $restream['enabled'] ? ' checked' : ''?>>
+                        <label class="form-check-label" for="restreamEnabled">Restream while the stream is live</label>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="restreamUrl">RTMP URL</label>
+                        <input class="form-control" type="text" id="restreamUrl" name="restreamUrl" maxlength="255" required value="<?php echo adminEsc($restream['url'])?>">
+                        <div class="form-text">Twitch: <code>rtmp://live.twitch.tv/app</code>. The stream key is appended to this URL.</div>
+                </div>
+                <div class="mb-3">
+                        <label class="form-label" for="restreamKey">Stream key</label>
+                        <div class="d-flex flex-wrap gap-2">
+                                <input class="form-control" type="password" id="restreamKey" name="restreamKey" maxlength="255" autocomplete="off" value="<?php echo adminEsc($restream['key'])?>">
+                                <button class="btn btn-sm btn-outline-light" type="button" id="restream-key-show">Show</button>
+                                <button class="btn btn-sm btn-outline-light" type="button" id="restream-key-copy">Copy</button>
+                        </div>
+                        <div class="form-text">Stored in <code>var/restream/config</code> (0600). Saving restarts a running push with the new settings.</div>
+                </div>
+                <button class="btn btn-primary" type="submit">Save</button>
+        </form>
+        <h3 class="h6 mt-4 mb-2">Log</h3>
+        <pre class="small mb-0"><?php echo adminEsc(implode("\n", $restreamLog), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
+<script>
+(function () {
+        var input = document.getElementById('restreamKey');
+        if (!input) {
+                return;
+        }
+        var show = document.getElementById('restream-key-show');
+        var copy = document.getElementById('restream-key-copy');
+        if (show) {
+                show.addEventListener('click', function () {
+                        var masked = input.getAttribute('type') === 'password';
+                        input.setAttribute('type', masked ? 'text' : 'password');
+                        show.textContent = masked ? 'Hide' : 'Show';
+                });
+        }
+        if (copy) {
+                copy.addEventListener('click', function () {
+                        function done() {
+                                copy.textContent = 'Copied';
+                                setTimeout(function () { copy.textContent = 'Copy'; }, 1200);
+                        }
+                        function fallback() {
+                                var masked = input.getAttribute('type') === 'password';
+                                input.setAttribute('type', 'text');
+                                input.focus();
+                                input.select();
+                                try {
+                                        document.execCommand('copy');
+                                        done();
+                                } catch (error) {}
+                                input.setAttribute('type', masked ? 'password' : 'text');
+                        }
+                        if (navigator.clipboard && navigator.clipboard.writeText) {
+                                navigator.clipboard.writeText(input.value).then(done, fallback);
+                        } else {
+                                fallback();
+                        }
+                });
+        }
+})();
+</script>
 </section>
 <?php if ($isOwner): ?>
 <section id="admin-panel-settings" class="admin-panel" data-admin-panel="settings" role="tabpanel" aria-labelledby="admin-tab-settings" hidden>
