@@ -1,0 +1,21 @@
+[Unit]
+Description=RTMP restreamer for stream.retroscene.org
+After=nginx.service
+Wants=nginx.service
+
+[Service]
+Type=simple
+User=www-data
+Group=www-data
+Environment=RESTREAM_DIR=/data/stream.retroscene.org/var/restream
+Environment=RESTREAM_SOURCE=rtmp://127.0.0.1/<app>/<stream-key>
+Environment=RESTREAM_LOG_MAX=1048576
+Environment=RESTREAM_BACKOFF_MAX=30
+ExecStart=/usr/local/bin/stream-restream.sh
+Restart=always
+RestartSec=5
+KillMode=control-group
+TimeoutStopSec=30
+
+[Install]
+WantedBy=multi-user.target
