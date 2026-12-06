@@ -5,6 +5,7 @@ if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
 define('RECORDINGS_FUNCTIONS', true);
 require __DIR__.'/../format.php';
 require __DIR__.'/../restream.php';
+require __DIR__.'/../chat_token.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
 const ADMIN_IDLE = 3600;
@@ -240,8 +241,56 @@ function adminDestroySession() {
         session_destroy();
 }
 
-function adminOperatorFingerprint($password) {
-        return hash('sha256', (string) $password);
+/**
+ * Resolves the configured event alias (new key, legacy fallback), or ''.
+ */
+function adminEventAlias($config) {
+        $alias = array_key_exists('eventAlias', $config)
+                ? $config['eventAlias']
+                : (isset($config['votingEventAlias']) ? $config['votingEventAlias'] : '');
+        if (!is_string($alias)) {
+                return '';
+        }
+        $alias = trim($alias);
+        return preg_match('/^[a-z0-9_-]{1,32}$/D', $alias) === 1 ? $alias : '';
+}
+
+/**
+ * Derives an operator session from the signed chat cookie.
+ *
+ * Returns ['uid' => int, 'name' => string] when the cookie carries a live
+ * grant for the configured event, or null otherwise. No password is involved.
+ */
+function adminOperatorFromCookie($config, $now) {
+        if (empty($config['chatEnabled'])) {
+                return null;
+        }
+        $secret = isset($config['chatSsoSecret']) && is_string($config['chatSsoSecret'])
+                ? $config['chatSsoSecret']
+                : '';
+        if ($secret === '') {
+                return null;
+        }
+        $alias = adminEventAlias($config);
+        if ($alias === '') {
+                return null;
+        }
+        $value = isset($_COOKIE['stream_chat']) && is_string($_COOKIE['stream_chat'])
+                ? $_COOKIE['stream_chat']
+                : '';
+        if ($value === '') {
+                return null;
+        }
+        $claims = chatCookieDecode($value, $secret, $now);
+        if (!is_array($claims) || !chatOperatorActive($claims, $alias, $now)) {
+                return null;
+        }
+        $uid = isset($claims['uid']) ? (int) $claims['uid'] : 0;
+        $name = isset($claims['name']) && is_string($claims['name']) ? trim($claims['name']) : '';
+        if ($uid <= 0 || $name === '') {
+                return null;
+        }
+        return array('uid' => $uid, 'name' => $name);
 }
 
 function adminForbidden($message = 'You do not have access to this action.') {
@@ -258,7 +307,12 @@ function adminAuthed() {
         if (empty($_SESSION['role']) && !empty($_SESSION['admin'])) {
                 $_SESSION['role'] = 'owner';
         }
-        if (empty($_SESSION['role'])) {
+        // Only the owner keeps a password session; operators come from the
+        // signed chat cookie and are re-derived on every request.
+        if (empty($_SESSION['role']) || $_SESSION['role'] !== 'owner') {
+                if (!empty($_SESSION['role'])) {
+                        $_SESSION = array();
+                }
                 return false;
         }
         $last = isset($_SESSION['last_activity']) ? (int) $_SESSION['last_activity'] : 0;
@@ -267,30 +321,8 @@ function adminAuthed() {
                 adminFlash('warning', 'Session expired. Please log in again.');
                 return false;
         }
-        $role = $_SESSION['role'];
-        if ($role === 'operator') {
-                $current = adminLoadConfig();
-                $password = (is_array($current) && isset($current['operatorPassword']) && is_string($current['operatorPassword']))
-                        ? $current['operatorPassword']
-                        : '';
-                $fingerprint = isset($_SESSION['operator_fingerprint']) ? $_SESSION['operator_fingerprint'] : '';
-                if (
-                        !is_array($current) ||
-                        empty($current['operatorEnabled']) ||
-                        $password === '' ||
-                        !is_string($fingerprint) ||
-                        !hash_equals(adminOperatorFingerprint($password), $fingerprint)
-                ) {
-                        $_SESSION = array();
-                        adminFlash('warning', 'Operator access is no longer available.');
-                        return false;
-                }
-        } elseif ($role !== 'owner') {
-                $_SESSION = array();
-                return false;
-        }
         $_SESSION['last_activity'] = time();
-        return $role;
+        return 'owner';
 }
 
 function adminCsrf() {
@@ -436,26 +468,12 @@ if ($requestMethod === 'POST') {
                 $password = isset($_POST['password']) ? (string) $_POST['password'] : '';
                 $role = null;
                 if (hash_equals($config['password'], $password)) {
-                        $role = 'owner';
-                } elseif (
-                        !empty($config['operatorEnabled']) &&
-                        isset($config['operatorPassword']) &&
-                        is_string($config['operatorPassword']) &&
-                        $config['operatorPassword'] !== '' &&
-                        hash_equals($config['operatorPassword'], $password)
-                ) {
-                        $role = 'operator';
-                }
-                if ($role !== null) {
                         session_regenerate_id(true);
                         $_SESSION = array(
-                                'role' => $role,
+                                'role' => 'owner',
                                 'last_activity' => time(),
                                 'csrf' => bin2hex(random_bytes(32)),
                         );
-                        if ($role === 'operator') {
-                                $_SESSION['operator_fingerprint'] = adminOperatorFingerprint($config['operatorPassword']);
-                        }
                         adminRedirect();
                 }
                 sleep(1);
@@ -464,17 +482,29 @@ if ($requestMethod === 'POST') {
         }
 
         $role = adminAuthed();
-        if (!$role) {
+        $operatorSession = $role ? null : adminOperatorFromCookie($config, time());
+        if (!$role && $operatorSession === null) {
                 adminForbidden('Please log in again.');
         }
+        $isOwner = $role === 'owner';
 
         if ($action === 'logout') {
+                if (!$isOwner) {
+                        // Drop the chat grant too; otherwise the same cookie
+                        // would immediately sign the operator back in.
+                        setcookie('stream_chat', '', array(
+                                'expires' => time() - 42000,
+                                'path' => '/',
+                                'httponly' => true,
+                                'samesite' => 'Lax',
+                        ));
+                }
                 adminDestroySession();
                 adminRedirect('/');
         }
 
-        $ownerActions = array('save', 'chat_toggle', 'operator_toggle', 'operator_password');
-        if ($role !== 'owner' && in_array($action, $ownerActions, true)) {
+        $ownerActions = array('chat_toggle', 'save_settings');
+        if (!$isOwner && in_array($action, $ownerActions, true)) {
                 adminForbidden();
         }
 
@@ -484,13 +514,8 @@ if ($requestMethod === 'POST') {
                 $icon = adminCleanText(isset($_POST['icon']) ? $_POST['icon'] : '', 300);
                 $iconLink = adminCleanText(isset($_POST['iconLink']) ? $_POST['iconLink'] : '', 300);
                 $gameTitle = adminCleanText(isset($_POST['gameTitle']) ? $_POST['gameTitle'] : '', 32);
-                $votingEventAlias = adminCleanText(isset($_POST['votingEventAlias']) ? $_POST['votingEventAlias'] : '', 32);
-                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null || $gameTitle === null || $votingEventAlias === null) {
-                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300, game title/event alias: 32).');
-                        adminRedirect();
-                }
-                if ($votingEventAlias !== '' && !preg_match('/^[a-z0-9_-]+$/', $votingEventAlias)) {
-                        adminFlash('danger', 'The event alias may contain only lowercase letters, digits, hyphens and underscores.');
+                if ($titlePrefix === null || $header === null || $icon === null || $iconLink === null || $gameTitle === null) {
+                        adminFlash('danger', 'A field is too long (title: 100 characters, header: 1000, icon/icon link: 300, game title: 32).');
                         adminRedirect();
                 }
                 if ($icon !== '') {
@@ -524,7 +549,6 @@ if ($requestMethod === 'POST') {
                 $updated['icon'] = $icon;
                 $updated['iconLink'] = $iconLink;
                 $updated['gameTitle'] = $gameTitle;
-                $updated['votingEventAlias'] = $votingEventAlias;
                 unset($updated['eventsUrl'], $updated['footerText']);
                 if (!adminSaveConfig($updated)) {
                         adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
@@ -571,6 +595,23 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
+        if ($action === 'save_settings') {
+                $alias = adminCleanText(isset($_POST['eventAlias']) ? $_POST['eventAlias'] : '', 32);
+                if ($alias === null || ($alias !== '' && !preg_match('/^[a-z0-9_-]+$/', $alias))) {
+                        adminFlash('danger', 'The event alias may contain only lowercase letters, digits, hyphens and underscores (up to 32 characters).');
+                        adminRedirect();
+                }
+                $updated = $config;
+                $updated['eventAlias'] = $alias;
+                unset($updated['votingEventAlias']);
+                if (!adminSaveConfig($updated)) {
+                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
+                        adminRedirect();
+                }
+                adminFlash('success', 'Settings saved.');
+                adminRedirect();
+        }
+
         if ($action === 'chat_toggle') {
                 $updated = $config;
                 $updated['chatEnabled'] = empty($config['chatEnabled']);
@@ -591,37 +632,6 @@ if ($requestMethod === 'POST') {
                         adminRedirect();
                 }
                 adminFlash('success', !empty($updated['votingEnabled']) ? 'Live voting enabled.' : 'Live voting disabled.');
-                adminRedirect();
-        }
-
-        if ($action === 'operator_toggle') {
-                $updated = $config;
-                $updated['operatorEnabled'] = empty($config['operatorEnabled']);
-                if (!adminSaveConfig($updated)) {
-                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
-                        adminRedirect();
-                }
-                adminFlash('success', !empty($updated['operatorEnabled']) ? 'Operator enabled.' : 'Operator disabled.');
-                adminRedirect();
-        }
-
-        if ($action === 'operator_password') {
-                $newPassword = isset($_POST['operatorPassword']) ? (string) $_POST['operatorPassword'] : '';
-                if ($newPassword === '') {
-                        adminFlash('info', 'Operator password unchanged.');
-                        adminRedirect();
-                }
-                if (trim($newPassword) === '') {
-                        adminFlash('danger', 'The operator password cannot be only whitespace.');
-                        adminRedirect();
-                }
-                $updated = $config;
-                $updated['operatorPassword'] = $newPassword;
-                if (!adminSaveConfig($updated)) {
-                        adminFlash('danger', 'Cannot write site-config.php. Check the file permissions.');
-                        adminRedirect();
-                }
-                adminFlash('success', 'Operator password saved.');
                 adminRedirect();
         }
 
@@ -731,11 +741,14 @@ if ($requestMethod === 'POST') {
 }
 
 $role = adminAuthed();
+$operatorSession = $role ? null : adminOperatorFromCookie($config, time());
 $isOwner = $role === 'owner';
+$isOperator = $isOwner || $operatorSession !== null;
+$eventsBase = rtrim((string) $const['chatEventsUrl'], '/');
 $flash = adminTakeFlash();
 $csrf = adminCsrf();
 
-if (!$role) {
+if (!$isOperator) {
         adminPageStart('Admin login');
         echo '<h1 class="h4 mb-4">Stream admin</h1>';
         adminRenderFlash($flash);
@@ -747,6 +760,64 @@ if (!$role) {
         <input class="form-control" type="password" id="password" name="password" required autofocus autocomplete="current-password">
         <button class="btn btn-primary mt-3" type="submit">Log in</button>
 </form>
+<div class="admin-card mt-3">
+        <h2 class="h6">Event managers</h2>
+<?php if (!empty($const['chatEnabled']) && !empty($config['chatSsoSecret'])): ?>
+        <p class="form-text">Sign in with the events account that manages this event.</p>
+        <button class="btn btn-outline-light" type="button" id="admin-events-login">Log in via events</button>
+        <p class="form-text mt-2 mb-0" id="admin-events-status"></p>
+        <script>
+        (function () {
+                var eventsBase = <?php echo json_encode($eventsBase, JSON_UNESCAPED_SLASHES)?>;
+                var button = document.getElementById('admin-events-login');
+                var status = document.getElementById('admin-events-status');
+                function goToEvents() {
+                        location.href = eventsBase + '/sso?return_to=' + encodeURIComponent(location.origin + '/');
+                }
+                if (!button) {
+                        return;
+                }
+                button.addEventListener('click', function () {
+                        button.disabled = true;
+                        status.textContent = 'Checking events…';
+                        fetch(eventsBase + '/api/sso/identity', {
+                                credentials: 'include',
+                                headers: { Accept: 'application/json' }
+                        }).then(function (response) {
+                                if (!response.ok) {
+                                        throw new Error('identity');
+                                }
+                                return response.json();
+                        }).then(function (payload) {
+                                if (!payload || typeof payload.token !== 'string' || !payload.token) {
+                                        throw new Error('token');
+                                }
+                                return fetch('/api/chat?action=auth', {
+                                        method: 'POST',
+                                        credentials: 'same-origin',
+                                        headers: {
+                                                'Content-Type': 'application/json',
+                                                'Accept': 'application/json',
+                                                'X-Requested-With': 'XMLHttpRequest'
+                                        },
+                                        body: JSON.stringify({ token: payload.token })
+                                });
+                        }).then(function (response) {
+                                if (!response.ok) {
+                                        throw new Error('auth');
+                                }
+                                location.reload();
+                        }).catch(function () {
+                                status.textContent = 'Events login is required.';
+                                goToEvents();
+                        });
+                });
+        })();
+        </script>
+<?php else: ?>
+        <p class="form-text mb-0">Event login needs the chat enabled and a configured SSO secret.</p>
+<?php endif; ?>
+</div>
 <p class="mt-3 mb-0"><a href="/">Back to the site</a></p>
 <?php
         adminPageEnd();
@@ -768,7 +839,7 @@ $chatBroken = $chat === false;
 $chatConfigured = !empty($config['chatSsoSecret']);
 $chatEnabled = !empty($config['chatEnabled']);
 $votingEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['votingEnabled'] : true;
-$votingAlias = (isset($config['votingEventAlias']) && is_string($config['votingEventAlias'])) ? trim($config['votingEventAlias']) : '';
+$votingAlias = adminEventAlias($config);
 
 $restream = restreamLoad();
 $restreamState = restreamStatus();
@@ -816,7 +887,9 @@ adminPageStart('Stream admin');
 </div>
 <section id="admin-panel-branding" class="admin-panel" data-admin-panel="branding" role="tabpanel" aria-labelledby="admin-tab-branding">
         <h2 class="h5 mb-3">Branding</h2>
-<?php if ($isOwner): ?>
+<?php if (!$isOwner): ?>
+        <p class="form-text">Event: <strong><?php echo adminEsc($votingAlias !== '' ? $votingAlias : 'not configured')?></strong></p>
+<?php endif; ?>
         <form method="post" action="/admin" class="admin-card">
                 <input type="hidden" name="action" value="save">
                 <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
@@ -844,46 +917,8 @@ adminPageStart('Stream admin');
                         <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
                         <div class="form-text">Cyrillic is transliterated on the in-game canvas; HTML and chat keep the original text.</div>
                 </div>
-                <div class="mb-3">
-                        <label class="form-label" for="votingEventAlias">Live voting event alias</label>
-                        <input class="form-control" type="text" id="votingEventAlias" name="votingEventAlias" maxlength="32" pattern="[a-z0-9_-]*" placeholder="dh2027winter" value="<?php echo adminEsc(isset($config['votingEventAlias']) ? $config['votingEventAlias'] : '')?>">
-                        <div class="form-text">Lowercase letters, digits, hyphens and underscores, up to 32 characters. Empty keeps live voting inactive.</div>
-                </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
-<?php else: ?>
-        <div class="admin-card">
-                <div class="mb-3">
-                        <label class="form-label" for="titlePrefix">Title prefix</label>
-                        <input class="form-control" type="text" id="titlePrefix" value="<?php echo adminEsc($config['titlePrefix'])?>" readonly>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="header">Header (HTML allowed)</label>
-                        <textarea class="form-control" id="header" rows="4" readonly><?php echo adminEsc($config['header'])?></textarea>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="icon">Icon</label>
-                        <input class="form-control" type="text" id="icon" placeholder="https://example.org/icon.png" value="<?php echo adminEsc(isset($config['icon']) ? $config['icon'] : '')?>" readonly>
-                        <div class="form-text">Image URL or root-relative path; shown 32 px high, proportionally, before the header.</div>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="iconLink">Icon link</label>
-                        <input class="form-control" type="text" id="iconLink" placeholder="https://events.retroscene.org/" value="<?php echo adminEsc(isset($config['iconLink']) ? $config['iconLink'] : (isset($config['eventsUrl']) ? $config['eventsUrl'] : ''))?>" readonly>
-                        <div class="form-text">Shown as a small icon before the header; leave empty to hide it.</div>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="gameTitle">Game title</label>
-                        <input class="form-control" type="text" id="gameTitle" value="<?php echo adminEsc(isset($config['gameTitle']) ? $config['gameTitle'] : '')?>" readonly>
-                        <div class="form-text">Shown in the offline panel, game menu, iframe title and chat announcements. Empty means ZEPPELIN RUN.</div>
-                </div>
-                <div class="mb-3">
-                        <label class="form-label" for="votingEventAlias">Live voting event alias</label>
-                        <input class="form-control" type="text" id="votingEventAlias" value="<?php echo adminEsc(isset($config['votingEventAlias']) ? $config['votingEventAlias'] : '')?>" readonly>
-                        <div class="form-text">Lowercase letters, digits, hyphens and underscores. The owner sets it in Branding.</div>
-                </div>
-                <p class="form-text mb-0">Read-only: only the owner can change branding.</p>
-        </div>
-<?php endif; ?>
 </section>
 <section id="admin-panel-recordings" class="admin-panel" data-admin-panel="recordings" role="tabpanel" aria-labelledby="admin-tab-recordings" hidden>
         <h2 class="h5 mb-3">Recordings</h2>
@@ -1096,11 +1131,11 @@ adminPageStart('Stream admin');
         <div class="admin-card mb-3">
                 <h3 class="h6">Event alias</h3>
 <?php if ($votingAlias === ''): ?>
-                <p class="mb-0">No event alias is set, so live voting stays off. Set it in Branding.</p>
+                <p class="mb-0">No event alias is set, so live voting and operator access stay off. Set it in Settings.</p>
 <?php else: ?>
                 <p class="mb-0 font-monospace"><?php echo adminEsc($votingAlias)?></p>
 <?php endif; ?>
-                <div class="form-text">The alias is read-only here; the owner edits it in Branding.</div>
+                <div class="form-text">The alias is read-only here; the owner edits it in Settings.</div>
         </div>
 <?php if (!$chatConfigured || !$chatEnabled): ?>
         <div class="alert alert-warning" role="alert">
@@ -1192,6 +1227,17 @@ adminPageStart('Stream admin');
 <section id="admin-panel-settings" class="admin-panel" data-admin-panel="settings" role="tabpanel" aria-labelledby="admin-tab-settings" hidden>
         <h2 class="h5 mb-3">Settings</h2>
         <div class="admin-card mb-3">
+                <h3 class="h6">Event alias</h3>
+                <form method="post" action="/admin" class="mt-3">
+                        <input type="hidden" name="action" value="save_settings">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <label class="form-label" for="eventAlias">events alias</label>
+                        <input class="form-control" type="text" id="eventAlias" name="eventAlias" maxlength="32" pattern="[a-z0-9_-]*" placeholder="dh2027winter" value="<?php echo adminEsc($votingAlias)?>">
+                        <div class="form-text">The event this stream serves. Users who manage it in events become operators; live voting follows the same alias. Empty disables both.</div>
+                        <button class="btn btn-primary mt-3" type="submit">Save alias</button>
+                </form>
+        </div>
+        <div class="admin-card mb-3">
                 <h3 class="h6">Chat</h3>
                 <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
                 <form method="post" action="/admin" class="mt-3">
@@ -1200,75 +1246,11 @@ adminPageStart('Stream admin');
                         <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
                 </form>
         </div>
-        <div class="admin-card mb-3">
-                <h3 class="h6">Operator</h3>
-                <p class="mb-0">Operator access is <strong><?php echo !empty($config['operatorEnabled']) ? 'enabled' : 'disabled'?></strong>. Password is <strong><?php echo (isset($config['operatorPassword']) && is_string($config['operatorPassword']) && $config['operatorPassword'] !== '') ? 'set' : 'not set'?></strong>.</p>
-                <form method="post" action="/admin" class="mt-3">
-                        <input type="hidden" name="action" value="operator_toggle">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <button class="btn btn-sm <?php echo !empty($config['operatorEnabled']) ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo !empty($config['operatorEnabled']) ? 'Disable operator' : 'Enable operator'?></button>
-                </form>
-        </div>
         <div class="admin-card">
-                <h3 class="h6">Operator password</h3>
-                <label class="form-label" for="operator-current-password">Current password</label>
-                <div class="d-flex flex-wrap gap-2">
-                        <input class="form-control" type="password" id="operator-current-password" value="<?php echo adminEsc(isset($config['operatorPassword']) ? $config['operatorPassword'] : '')?>" readonly autocomplete="off">
-                        <button class="btn btn-sm btn-outline-light" type="button" id="operator-password-show">Show</button>
-                        <button class="btn btn-sm btn-outline-light" type="button" id="operator-password-copy">Copy</button>
-                </div>
-                <div class="form-text">Copy works while the value is masked.</div>
-                <form method="post" action="/admin" class="mt-3">
-                        <input type="hidden" name="action" value="operator_password">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <label class="form-label" for="operatorPassword">New operator password</label>
-                        <input class="form-control" type="password" id="operatorPassword" name="operatorPassword" autocomplete="new-password">
-                        <div class="form-text">Leave empty to keep the current password. Any non-empty string is accepted.</div>
-                        <button class="btn btn-primary mt-3" type="submit">Save password</button>
-                </form>
+                <h3 class="h6">Operators</h3>
+                <p class="form-text mb-0">Operators are events users who manage the alias above. They get the admin panel and Branding by signing in with their events account, either on the live page or with <em>Log in via events</em> here.</p>
         </div>
-<script>
-(function () {
-        var input = document.getElementById('operator-current-password');
-        if (!input) {
-                return;
-        }
-        var show = document.getElementById('operator-password-show');
-        var copy = document.getElementById('operator-password-copy');
-        if (show) {
-                show.addEventListener('click', function () {
-                        var masked = input.getAttribute('type') === 'password';
-                        input.setAttribute('type', masked ? 'text' : 'password');
-                        show.textContent = masked ? 'Hide' : 'Show';
-                });
-        }
-        if (copy) {
-                copy.addEventListener('click', function () {
-                        function done() {
-                                copy.textContent = 'Copied';
-                                setTimeout(function () { copy.textContent = 'Copy'; }, 1200);
-                        }
-                        function fallback() {
-                                var masked = input.getAttribute('type') === 'password';
-                                input.setAttribute('type', 'text');
-                                input.focus();
-                                input.select();
-                                try {
-                                        document.execCommand('copy');
-                                        done();
-                                } catch (error) {}
-                                input.setAttribute('type', masked ? 'password' : 'text');
-                        }
-                        if (navigator.clipboard && navigator.clipboard.writeText) {
-                                navigator.clipboard.writeText(input.value).then(done, fallback);
-                        } else {
-                                fallback();
-                        }
-                });
-        }
-})();
-</script>
 </section>
 <?php endif; ?>
 <?php
-adminPageEnd($isOwner ? 'branding' : 'recordings');
+adminPageEnd();
