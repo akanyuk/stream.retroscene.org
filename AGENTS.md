@@ -83,7 +83,7 @@ Config keys:
 |---|---|---|
 | `chatEnabled` | `site-config.php` | admin toggle; the chat is effective only when this is true **and** `chatSsoSecret` is non-empty (`const.php` computes `$const['chatEnabled']`) |
 | `chatSsoSecret` | `site-config.php` | shared HMAC secret; must equal events `sso.chat_secret`; never printed or copied into `$const` |
-| `chatEventsUrl` | `const.php` (default `https://events.retroscene.org`), overridable in `site-config.php` | base URL of the events site for SSO |
+| `chatEventsUrl` | `const.php` (default `https://events.retroscene.org`), overridable in `site-config.php` | base URL of the events site for SSO in the browser; server-to-server calls use `OPERATOR_EVENTS_URL` when the PHP side needs another host (local Docker) |
 
 - `includes/pages/chat.php` answers JSON with `Cache-Control: no-store`. `history` is a public GET. `auth`, `presence` and `post` are POST-only and must carry an `Origin` equal to the current stream origin plus `X-Requested-With: XMLHttpRequest`; anything else is `403`. Other statuses: `400` invalid payload/token, `401` not authenticated, `405` wrong method, `429` rate limit, `503` chat disabled or storage unavailable.
 - `auth` verifies the events token (`iss` = events base URL, `aud` = `stream`, unexpired `exp`) with `chatSsoSecret`, requires a numeric `sub` and a string `realname`, then sets the HttpOnly `stream_chat` cookie (24 h, `SameSite=Lax`, `Secure` on HTTPS) signed with the same secret. When chat is enabled and `eventAlias` is valid, `auth` also asks events `POST /api/stream/admin-access` (signed as `"stream-admin-access\n" . <body>`) whether the uid manages that event; on `operator:true` the cookie gains `op:1`, `op_alias:<alias>` and `op_exp:now+300`, and the response carries `operator`. A failed check never fails the login and never grants the flag; `history` returns the effective `operator` flag, and `presence` re-checks and re-issues the cookie when `op_exp` is within 60 s, dropping the grant when events says no. `/admin` reuses the same cookie (`chatOperatorActive()`) instead of the removed operator password. `post` accepts 1–256 UTF-8 characters, strips control characters, collapses runs of blank lines to one, and appends `uid`, `name`, `text`, `posted`, `deleted` (game announcements additionally carry `system: true` and a validated `accent` of `gold` or `silver`).
@@ -241,7 +241,11 @@ issuer never matches and the production `/sso` rejects the
 `http://localhost:8080` return URL. In the events `config.local.php`, the
 `'sso'` block also needs `chat_origins` to contain `http://localhost:8080` and a
 non-empty `chat_secret`; the tracked `config.local.php.example` already shows
-the local shape (the merge is shallow, so repeat all `sso` keys). Verify the
+the local shape (the merge is shallow, so repeat all `sso` keys).
+Server-side operator checks run inside PHP-FPM, where `http://localhost` is the
+PHP container itself; start the local stream with `OPERATOR_EVENTS_URL` set to
+an events host reachable from that container (for a host `php -S` stand the
+default `http://localhost` already works). Verify the
 guest feed without logging in:
 
 ```bash

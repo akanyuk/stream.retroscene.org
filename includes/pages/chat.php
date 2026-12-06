@@ -178,7 +178,12 @@ function chatOperatorCheck(array $const, string $secret, int $uid, int $now): ?b
         if ($alias === '') {
                 return null;
         }
-        $base = isset($const['chatEventsUrl']) ? (string) $const['chatEventsUrl'] : '';
+        // Server-to-server calls may need another host than the browser-facing
+        // URL (Docker: the browser uses localhost, PHP-FPM cannot).
+        $base = getenv('OPERATOR_EVENTS_URL');
+        if (!is_string($base) || $base === '') {
+                $base = isset($const['chatEventsUrl']) ? (string) $const['chatEventsUrl'] : '';
+        }
         return operatorCheckAccess($base, $secret, $alias, $uid, $now);
 }
 
