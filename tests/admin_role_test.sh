@@ -167,6 +167,8 @@ done
 # Expired or foreign-event grants are not operators.
 EXPIRED_BODY="$(dashboard "$EXPIREDJAR")"
 expect_contains "$EXPIRED_BODY" 'name="password"' 'an expired grant shows the login form'
+expect_contains "$EXPIRED_BODY" 'id="admin-events-login"' 'the login form offers events login'
+expect_contains "$EXPIRED_BODY" 'Log in via events' 'the events login button is labelled'
 FOREIGN_BODY="$(dashboard "$FOREIGNJAR")"
 expect_contains "$FOREIGN_BODY" 'name="password"' 'a grant for another event shows the login form'
 

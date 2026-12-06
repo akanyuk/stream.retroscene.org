@@ -744,7 +744,11 @@ $role = adminAuthed();
 $operatorSession = $role ? null : adminOperatorFromCookie($config, time());
 $isOwner = $role === 'owner';
 $isOperator = $isOwner || $operatorSession !== null;
-$eventsBase = rtrim((string) $const['chatEventsUrl'], '/');
+$eventsBase = (isset($config['chatEventsUrl']) && is_string($config['chatEventsUrl']) && $config['chatEventsUrl'] !== '')
+        ? $config['chatEventsUrl']
+        : (string) $const['chatEventsUrl'];
+$eventsBase = rtrim($eventsBase, '/');
+$eventsReady = !empty($config['chatEnabled']) && !empty($config['chatSsoSecret']);
 $flash = adminTakeFlash();
 $csrf = adminCsrf();
 
@@ -762,7 +766,7 @@ if (!$isOperator) {
 </form>
 <div class="admin-card mt-3">
         <h2 class="h6">Event managers</h2>
-<?php if (!empty($const['chatEnabled']) && !empty($config['chatSsoSecret'])): ?>
+<?php if ($eventsReady): ?>
         <p class="form-text">Sign in with the events account that manages this event.</p>
         <button class="btn btn-outline-light" type="button" id="admin-events-login">Log in via events</button>
         <p class="form-text mt-2 mb-0" id="admin-events-status"></p>
