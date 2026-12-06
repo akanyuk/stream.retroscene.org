@@ -132,4 +132,37 @@ for _ in $(seq 1 100); do
 done
 [ "$(state)" = "off" ] && ok "disabling clears the error state" || fail "state is '$(state)', expected off"
 
+# A normal end of the source (ffmpeg exit 0) must report waiting, not error.
+ffmpeg -hide_banner -loglevel error \
+        -f lavfi -i "testsrc=duration=2:size=160x90:rate=15" \
+        -f lavfi -i "sine=frequency=440:duration=2" \
+        -c:v libx264 -preset ultrafast -g 15 -pix_fmt yuv420p \
+        -c:a aac -b:a 64k \
+        -f hls -hls_time 2 -hls_list_size 0 \
+        -hls_segment_filename "$TMP/hls/short_%03d.ts" "$TMP/hls/short.m3u8" \
+        || fail "could not build the short HLS fixture"
+
+kill "$SUP" 2>/dev/null; wait "$SUP" 2>/dev/null; SUP=""
+kill "$SINK" 2>/dev/null; wait "$SINK" 2>/dev/null; SINK=""
+ffmpeg -hide_banner -loglevel error -listen 1 \
+        -i "rtmp://127.0.0.1:$RTMP_PORT/live/secret-key" -c copy -y "$TMP/short.flv" \
+        >"$TMP/sink2.log" 2>&1 &
+SINK=$!
+printf '1\nrtmp://127.0.0.1:%s/live\nsecret-key\n' "$RTMP_PORT" > "$TMP/restream/config"
+RESTREAM_DIR="$TMP/restream" \
+RESTREAM_SOURCE="http://127.0.0.1:$HTTP_PORT/short.m3u8" \
+RESTREAM_LOG_MAX=65536 RESTREAM_BACKOFF_MAX=1 \
+        "$SCRIPT" >"$TMP/supervisor2.log" 2>&1 &
+SUP=$!
+
+for _ in $(seq 1 150); do
+        [ "$(state)" = "waiting" ] && break
+        sleep 0.1
+done
+[ "$(state)" = "waiting" ] && ok "a normal source end reports waiting" || fail "state is '$(state)', expected waiting"
+[ "$(sed -n 5p "$TMP/restream/state")" = "" ] && ok "a normal source end has no error text" || fail "unexpected error text: $(sed -n 5p "$TMP/restream/state")"
+
+kill "$SUP" 2>/dev/null; wait "$SUP" 2>/dev/null; SUP=""
+kill "$SINK" 2>/dev/null; wait "$SINK" 2>/dev/null; SINK=""
+
 exit 0

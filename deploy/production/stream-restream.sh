@@ -206,7 +206,8 @@ while :; do
 
     if [ -n "$ffpid" ]; then
         line=""
-        wait "$ffpid" 2>/dev/null || true
+        ff_status=0
+        wait "$ffpid" 2>/dev/null || ff_status=$?
         ran=$(( $(date +%s) - ff_since ))
         line=$(last_line)
         flush_errors
@@ -214,16 +215,21 @@ while :; do
         ff_key=""
         last_error=""
         last_error_at=0
-        case "$line" in
-            *StreamNotFound*|*"Stream not found"*|*404*|*"No such file"*)
-                state=waiting
-                ;;
-            *)
-                state=error
-                last_error="$line"
-                last_error_at=$(date +%s)
-                ;;
-        esac
+        if [ "$ff_status" -eq 0 ]; then
+            # The publisher ended normally (end of file or unpublish).
+            state=waiting
+        else
+            case "$line" in
+                *StreamNotFound*|*Unpublish*|*"Stream not found"*|*"End of file"*|*404*|*"No such file"*)
+                    state=waiting
+                    ;;
+                *)
+                    state=error
+                    last_error="${line:-ffmpeg exited with status $ff_status}"
+                    last_error_at=$(date +%s)
+                    ;;
+            esac
+        fi
         if [ "$ran" -ge 10 ]; then
             backoff=2
         fi
