@@ -72,7 +72,7 @@ last_line() {
 flush_errors() {
     [ -s "$RAWERR" ] || return 0
     redact_key="${ff_key:-}"
-    tail -c 65536 -- "$RAWERR" 2>/dev/null | redact_stream >> "$LOG"
+    cat -- "$RAWERR" 2>/dev/null | redact_stream >> "$LOG"
     : > "$RAWERR"
 }
 
