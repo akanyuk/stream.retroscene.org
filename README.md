@@ -34,7 +34,7 @@ includes/                    PHP code above the docroot
   voting_*.php               voting signing, payload checks, state cache
   restream.php               restream settings and state (var/restream/)
 router.php                   dev router for php -S (outside the docroot)
-site-config.php              admin passwords, operator role + branding overrides (untracked)
+site-config.php              admin password, event alias + branding overrides (untracked)
 site-config.example.php      template for site-config.php
 rec/                         recording media above the docroot (served at /rec/)
 var/viewers.json             fallback viewer-counter state (gitignored)
@@ -153,7 +153,7 @@ While the stream is live, `/` mirrors the open voting of the events site. The `V
 - Config in `site-config.php`: `eventAlias` (the events event alias; empty keeps voting and operator access off), `votingEnabled` (stream-side kill switch, default `true`), and the already required `chatSsoSecret` / `chatEnabled`. Voting and operator access are effective only with an alias, an enabled chat and a non-empty secret. Users who manage the alias in events become operators of the stream; there is no operator password.
 - `GET /api/voting` returns the cached public state with a 2-second TTL and a 30-second stale grace; `GET /api/voting?action=mine` returns the viewer's votes; `POST /api/voting?action=vote` sets or clears one vote and requires the same-origin `Origin` plus `X-Requested-With: XMLHttpRequest`.
 - The cache is per alias in `var/voting/state.json`; it stores only public fields, never per-user votes. Requests to events are signed with HMAC-SHA256 over `"stream-live-voting\n" . <raw body>` using `chatSsoSecret`, so the stream clock must stay within ±300 seconds of the events clock.
-- `/admin` → Voting is available to the owner and the operator. It toggles voting and shows the alias read-only; the owner edits the alias in Branding.
+- `/admin` → Voting is available to the owner and the operator. It toggles voting and shows the alias read-only; the owner edits the alias in Settings.
 
 ## Restream
 
@@ -173,7 +173,7 @@ See `PRODUCTION.md` → 17 for the one-time root install and verification.
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
-| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Chat / Game / Voting / Restream (+ owner-only Settings); the operator role gets read-only Branding, the Voting and Restream tabs and no Settings (direct link only) |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Restream / Voting / Game (+ owner-only Settings); operators sign in through events, edit Branding and have no Settings (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
 | `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
@@ -191,4 +191,4 @@ Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<n
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
 - The Twitch restream is a separate systemd unit `stream-restream`; it stays off until enabled in `/admin` → Restream. It pulls the local RTMP feed, so nginx-rtmp must keep `allow play 127.0.0.1;`.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, the operator toggle and the operator password: an operator signs in with that password and gets Recordings, Chat, Game and Voting moderation (including the voting switch), a read-only Branding view, and no Settings.
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, Clear chat and the event alias: an operator is an events user who manages that alias, signs in through events without a password, gets Recordings, Restream, Voting and Game moderation, editable Branding, and no Settings.

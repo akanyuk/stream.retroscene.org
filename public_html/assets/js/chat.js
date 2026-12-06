@@ -808,6 +808,22 @@
    * Soft-deletes one message optimistically; reverts when the server refuses.
    */
   function deleteMessage(element, id) {
+    var record = element.chatRecord;
+    if (record && record.system === true) {
+      if (!window.confirm('Delete this service message permanently?')) {
+        return;
+      }
+      moderateRequest('delete', id).then(function (payload) {
+        if (payload && payload.epoch != null) {
+          state.epoch = String(payload.epoch);
+        }
+        resetFeed();
+        loadHistory();
+      }).catch(function () {
+        setStatus('Could not delete the message');
+      });
+      return;
+    }
     if (!window.confirm('Delete this message?')) {
       return;
     }

@@ -244,6 +244,40 @@ printf '%s' "$HISTORY" | MSG_ID="$MSG_ID" php -r '
 ' || { echo "not ok - purge removes the message"; exit 1; }
 echo "ok - purge removes the message"
 
+# Service messages are removed at once, without a tombstone.
+SYS_ID="$(ROOT="$ROOT" CHAT_DATA_DIR="$TMP/chat" php -r '
+  require getenv("ROOT") . "/includes/chat_store.php";
+  chatStoreAppend(chatStoreDir(), [
+    "uid" => 0, "name" => "ZEPPELIN RUN", "text" => "TROPHY TEST", "posted" => time(), "system" => true,
+  ], time());
+  $data = chatStoreRead(chatStoreDir(), time());
+  foreach ($data["messages"] as $message) {
+    if (!empty($message["system"])) { echo $message["id"]; break; }
+  }
+')"
+[ -n "$SYS_ID" ] || { echo "not ok - a service message is seeded"; exit 1; }
+SYS_EPOCH="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["epoch"] ?? "";')"
+SYS_JSON="$(curl -s -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data "{\"id\":$SYS_ID}")"
+printf '%s' "$SYS_JSON" | php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  exit(is_array($d) && ($d["ok"] ?? null) === true && ($d["purged"] ?? null) === true && is_string($d["epoch"] ?? null) ? 0 : 1);
+' || { echo "not ok - a service message is purged at once ($SYS_JSON)"; exit 1; }
+echo "ok - a service message is purged at once"
+HISTORY="$(curl -fsS "$BASE/api/chat?action=history&after_id=0")"
+printf '%s' "$HISTORY" | SYS_ID="$SYS_ID" php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  foreach ($d["messages"] ?? [] as $m) {
+    if ((int)($m["id"] ?? 0) === (int)getenv("SYS_ID")) exit(1);
+  }
+  foreach ($d["deleted"] ?? [] as $row) {
+    if ((int)($row["id"] ?? 0) === (int)getenv("SYS_ID")) exit(1);
+  }
+  exit(0);
+' || { echo "not ok - a service message leaves no tombstone"; exit 1; }
+echo "ok - a service message leaves no tombstone"
+
 # An unreachable events site never grants operator rights and never blocks chat.
 kill "$EVENTS_SRV" 2>/dev/null || true
 EVENTS_SRV=""

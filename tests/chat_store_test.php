@@ -153,10 +153,13 @@ assert_same('user messages default to non-system', false, $user['system']);
 $messages = chatStoreRead($dir, 1003)['messages'];
 assert_same('history exposes the system flag', true, $messages[2]['system']);
 
-// Retention: a record older than 86400 s is dropped on append and never read.
+// The retention window is 72 hours.
+assert_same('retention is 72 hours', 259200, CHAT_RETENTION_SECONDS);
+
+// Retention: a record older than the 72-hour window is dropped on append and never read.
 $retentionDir = $root . '/retention';
 mkdir($retentionDir, 0775, true);
-chatStoreAppend($retentionDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'stale', 'posted' => 1000 - 86401], 1000);
+chatStoreAppend($retentionDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'stale', 'posted' => 1000 - CHAT_RETENTION_SECONDS - 1], 1000);
 $kept = chatStoreAppend($retentionDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'fresh', 'posted' => 1000], 1000);
 assert_same('expired append is not read', ['fresh'], array_column(chatStoreRead($retentionDir, 1000)['messages'], 'text'));
 $rawMessages = (string)file_get_contents($retentionDir . '/messages.jsonl');

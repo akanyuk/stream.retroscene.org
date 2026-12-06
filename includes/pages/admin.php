@@ -8,6 +8,7 @@ require __DIR__.'/../restream.php';
 require __DIR__.'/../chat_token.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
+const ADMIN_LOGOUT_COOKIE = 'stream_admin_logout';
 const ADMIN_IDLE = 3600;
 define('ADMIN_CONFIG', getenv('STREAM_ADMIN_CONFIG') ?: __DIR__.'/../../site-config.php');
 const ADMIN_REC_DIR = __DIR__.'/../../rec';
@@ -68,6 +69,7 @@ function adminPageStart($title) {
                 .admin-wrap { max-width: 56em; margin: 0 auto; padding: 2rem 1rem 4rem; }
                 .admin-card { background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .15); border-radius: .5rem; padding: 1.25rem; }
                 .admin-card .form-control { max-width: 34em; }
+                .admin-card > summary { cursor: pointer; font-weight: 700; }
                 .admin-body .form-text { color: rgba(255, 255, 255, .7); }
                 .admin-tabs { display: flex; gap: .25rem; margin-bottom: 1.5rem; border-bottom: 1px solid rgba(255, 255, 255, .15); }
                 .admin-tab { padding: .5rem .9rem; font-weight: 700; color: rgba(255, 255, 255, .6); background: transparent; border: 0; border-bottom: 2px solid transparent; }
@@ -75,7 +77,7 @@ function adminPageStart($title) {
                 .admin-tab.active { color: #fff; border-bottom-color: #fff; }
                 .recording-download { color: rgba(255, 255, 255, .7); text-decoration: underline; }
                 .recording-download:hover, .recording-download:focus { color: #fff; }
-                #admin-panel-chat tbody .btn-danger, #admin-panel-game tbody .btn-danger { width: 5.5rem; }
+                #admin-panel-game tbody .btn-danger { width: 5.5rem; }
                 #admin-panel-game pre { max-height: 24em; overflow: auto; background: rgba(0, 0, 0, .25); border-radius: .35rem; padding: .75rem; }
                 .table-dark { --bs-table-bg: transparent; }
         </style>
@@ -272,6 +274,9 @@ function adminEventsBase($config, $const) {
  * grant for the configured event, or null otherwise. No password is involved.
  */
 function adminOperatorFromCookie($config, $now) {
+        if (isset($_COOKIE[ADMIN_LOGOUT_COOKIE]) && $_COOKIE[ADMIN_LOGOUT_COOKIE] !== '') {
+                return null;
+        }
         if (empty($config['chatEnabled'])) {
                 return null;
         }
@@ -333,6 +338,28 @@ function adminAuthed() {
         }
         $_SESSION['last_activity'] = time();
         return 'owner';
+}
+
+/**
+ * Sets the local logout marker that suppresses operator auto-login.
+ */
+function adminSetLogoutMarker() {
+        setcookie(ADMIN_LOGOUT_COOKIE, '1', array(
+                'expires' => 0,
+                'path' => '/',
+                'samesite' => 'Lax',
+        ));
+}
+
+/**
+ * Clears the local logout marker after an explicit login.
+ */
+function adminClearLogoutMarker() {
+        setcookie(ADMIN_LOGOUT_COOKIE, '', array(
+                'expires' => time() - 42000,
+                'path' => '/',
+                'samesite' => 'Lax',
+        ));
 }
 
 function adminCsrf() {
@@ -484,6 +511,7 @@ if ($requestMethod === 'POST') {
                                 'last_activity' => time(),
                                 'csrf' => bin2hex(random_bytes(32)),
                         );
+                        adminClearLogoutMarker();
                         adminRedirect();
                 }
                 sleep(1);
@@ -499,30 +527,21 @@ if ($requestMethod === 'POST') {
         $isOwner = $role === 'owner';
 
         if ($action === 'logout') {
-                if (!$isOwner) {
-                        // Drop the local grant and end the events session too:
-                        // the live page silently re-authenticates on load, so
-                        // clearing only this cookie would sign the operator
-                        // straight back in.
-                        setcookie('stream_chat', '', array(
-                                'expires' => time() - 42000,
-                                'path' => '/',
-                                'httponly' => true,
-                                'samesite' => 'Lax',
-                        ));
-                        adminDestroySession();
-                        $eventsBase = adminEventsBase($config, $const);
-                        if ($eventsBase !== '') {
-                                header('Location: ' . $eventsBase . '/?action=logout', true, 303);
-                                exit;
-                        }
-                        adminRedirect('/');
-                }
+                // End only the stream admin session; the events session stays.
+                // The marker keeps the chat cookie from signing the operator
+                // straight back in, and a fresh login clears it.
+                adminSetLogoutMarker();
+                setcookie('stream_chat', '', array(
+                        'expires' => time() - 42000,
+                        'path' => '/',
+                        'httponly' => true,
+                        'samesite' => 'Lax',
+                ));
                 adminDestroySession();
-                adminRedirect('/');
+                adminRedirect('/admin');
         }
 
-        $ownerActions = array('chat_toggle', 'save_settings');
+        $ownerActions = array('chat_toggle', 'save_settings', 'chat_clear');
         if (!$isOwner && in_array($action, $ownerActions, true)) {
                 adminForbidden();
         }
@@ -673,53 +692,6 @@ if ($requestMethod === 'POST') {
                 adminRedirect();
         }
 
-        if ($action === 'chat_delete') {
-                $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
-                if ($id <= 0) {
-                        adminFlash('danger', 'Message not found.');
-                        adminRedirect();
-                }
-                $actor = $isOwner
-                        ? 'administrator'
-                        : (isset($operatorSession['name']) && is_string($operatorSession['name']) ? $operatorSession['name'] : 'administrator');
-                if (chatStoreDelete(chatStoreDir(), $id, $actor)) {
-                        adminFlash('success', 'Message deleted.');
-                } else {
-                        adminFlash('danger', 'Could not delete the message.');
-                }
-                adminRedirect();
-        }
-
-        if ($action === 'chat_purge') {
-                $id = isset($_POST['id']) ? intval($_POST['id']) : 0;
-                if ($id <= 0) {
-                        adminFlash('danger', 'Message not found.');
-                        adminRedirect();
-                }
-                $chatNow = chatStoreRead(chatStoreDir(), time());
-                if ($chatNow === false) {
-                        adminFlash('danger', 'Could not read the chat log.');
-                        adminRedirect();
-                }
-                $target = null;
-                foreach ($chatNow['messages'] as $message) {
-                        if ((int) $message['id'] === $id) {
-                                $target = $message;
-                                break;
-                        }
-                }
-                if ($target === null || empty($target['deleted'])) {
-                        adminFlash('danger', 'Only deleted messages can be removed permanently.');
-                        adminRedirect();
-                }
-                if (chatStorePurge(chatStoreDir(), $id)) {
-                        adminFlash('success', 'Message removed permanently.');
-                } else {
-                        adminFlash('danger', 'Could not remove the message.');
-                }
-                adminRedirect();
-        }
-
         if ($action === 'chat_clear') {
                 if (chatStoreClear(chatStoreDir())) {
                         adminFlash('success', 'Chat cleared.');
@@ -736,24 +708,13 @@ if ($requestMethod === 'POST') {
                         adminFlash('danger', 'Invalid game entry.');
                         adminRedirect();
                 }
+                if ($gameBoard === 'alltime' && !$isOwner) {
+                        adminForbidden();
+                }
                 if (gameStoreDelete(gameStoreDir(), $gameBoard, $gameUid, time(), $const['gameDayTimezone'])) {
                         adminFlash('success', 'Score deleted.');
                 } else {
                         adminFlash('danger', 'Could not delete the score.');
-                }
-                adminRedirect();
-        }
-
-        if ($action === 'game_clear') {
-                $gameBoard = isset($_POST['board']) ? (string) $_POST['board'] : '';
-                if ($gameBoard !== 'today' && $gameBoard !== 'alltime') {
-                        adminFlash('danger', 'Invalid game board.');
-                        adminRedirect();
-                }
-                if (gameStoreClear(gameStoreDir(), $gameBoard, time(), $const['gameDayTimezone'])) {
-                        adminFlash('success', $gameBoard === 'today' ? 'Today\'s board cleared.' : 'All-time board cleared.');
-                } else {
-                        adminFlash('danger', 'Could not clear the board.');
                 }
                 adminRedirect();
         }
@@ -766,6 +727,9 @@ $role = adminAuthed();
 $operatorSession = $role ? null : adminOperatorFromCookie($config, time());
 $isOwner = $role === 'owner';
 $isOperator = $isOwner || $operatorSession !== null;
+$loggedAs = $isOwner
+        ? 'administrator'
+        : (isset($operatorSession['name']) && is_string($operatorSession['name']) ? $operatorSession['name'] : 'administrator');
 $eventsBase = adminEventsBase($config, $const);
 $eventsReady = !empty($config['chatEnabled']) && !empty($config['chatSsoSecret']);
 $flash = adminTakeFlash();
@@ -776,14 +740,7 @@ if (!$isOperator) {
         echo '<h1 class="h4 mb-4">Stream admin</h1>';
         adminRenderFlash($flash);
         ?>
-<form method="post" action="/admin" class="admin-card">
-        <input type="hidden" name="action" value="login">
-        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-        <label class="form-label" for="password">Password</label>
-        <input class="form-control" type="password" id="password" name="password" required autofocus autocomplete="current-password">
-        <button class="btn btn-primary mt-3" type="submit">Log in</button>
-</form>
-<div class="admin-card mt-3">
+<div class="admin-card">
         <h2 class="h6">Event managers</h2>
 <?php if ($eventsReady): ?>
         <p class="form-text">Sign in with the events account that manages this event.</p>
@@ -829,6 +786,7 @@ if (!$isOperator) {
                                 if (!response.ok) {
                                         throw new Error('auth');
                                 }
+                                document.cookie = 'stream_admin_logout=; Max-Age=0; Path=/; SameSite=Lax';
                                 location.reload();
                         }).catch(function () {
                                 status.textContent = 'Events login is required.';
@@ -841,6 +799,16 @@ if (!$isOperator) {
         <p class="form-text mb-0">Event login needs the chat enabled and a configured SSO secret.</p>
 <?php endif; ?>
 </div>
+<details class="admin-card mt-3">
+        <summary>Full access</summary>
+        <form method="post" action="/admin" class="mt-3">
+                <input type="hidden" name="action" value="login">
+                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                <label class="form-label" for="password">Password</label>
+                <input class="form-control" type="password" id="password" name="password" required autocomplete="current-password">
+                <button class="btn btn-primary mt-3" type="submit">Log in</button>
+        </form>
+</details>
 <p class="mt-3 mb-0"><a href="/">Back to the site</a></p>
 <?php
         adminPageEnd();
@@ -853,12 +821,6 @@ foreach ($files as $f) {
         $totalSize += $f['size'];
 }
 
-$chat = chatStoreRead(chatStoreDir(), time());
-$chatMessages = array();
-if (is_array($chat)) {
-        $chatMessages = array_reverse(array_slice($chat['messages'], -200));
-}
-$chatBroken = $chat === false;
 $chatConfigured = !empty($config['chatSsoSecret']);
 $chatEnabled = !empty($config['chatEnabled']);
 $votingEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['votingEnabled'] : true;
@@ -888,6 +850,7 @@ adminPageStart('Stream admin');
 <div class="d-flex justify-content-between align-items-center mb-4">
         <h1 class="h4 mb-0">Stream admin</h1>
         <div class="d-flex align-items-center gap-2">
+                <span class="small text-white-50">Logged as <strong><?php echo adminEsc($loggedAs)?></strong></span>
                 <a class="btn btn-sm btn-outline-light" href="/">View site</a>
                 <form method="post" action="/admin" class="m-0">
                         <input type="hidden" name="action" value="logout">
@@ -900,10 +863,9 @@ adminPageStart('Stream admin');
 <div class="admin-tabs" role="tablist" aria-label="Admin sections">
         <button type="button" class="admin-tab active" id="admin-tab-branding" data-admin-tab="branding" role="tab" aria-controls="admin-panel-branding" aria-selected="true">Branding</button>
         <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
-        <button type="button" class="admin-tab" id="admin-tab-chat" data-admin-tab="chat" role="tab" aria-controls="admin-panel-chat" aria-selected="false">Chat</button>
-        <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
-        <button type="button" class="admin-tab" id="admin-tab-voting" data-admin-tab="voting" role="tab" aria-controls="admin-panel-voting" aria-selected="false">Voting</button>
         <button type="button" class="admin-tab" id="admin-tab-restream" data-admin-tab="restream" role="tab" aria-controls="admin-panel-restream" aria-selected="false">Restream</button>
+        <button type="button" class="admin-tab" id="admin-tab-voting" data-admin-tab="voting" role="tab" aria-controls="admin-panel-voting" aria-selected="false">Voting</button>
+        <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
 <?php if ($isOwner): ?>
         <button type="button" class="admin-tab" id="admin-tab-settings" data-admin-tab="settings" role="tab" aria-controls="admin-panel-settings" aria-selected="false">Settings</button>
 <?php endif; ?>
@@ -986,83 +948,12 @@ adminPageStart('Stream admin');
         </table>
 <?php endif; ?>
 </section>
-<section id="admin-panel-chat" class="admin-panel" data-admin-panel="chat" role="tabpanel" aria-labelledby="admin-tab-chat" hidden>
-        <h2 class="h5 mb-3">Chat</h2>
-<?php if ($isOwner): ?>
-<?php if (!$chatConfigured): ?>
-        <div class="alert alert-warning" role="alert">
-                Set <code>chatSsoSecret</code> in <code>site-config.php</code>. The chat stays off on the live page until it is set.
-        </div>
-<?php endif; ?>
-        <div class="admin-card mb-3">
-                <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
-        </div>
-<?php endif; ?>
-<?php if ($chatBroken): ?>
-        <p class="text-danger">Could not read the chat log. Check the permissions of <code>var/chat</code>.</p>
-<?php elseif (empty($chatMessages)): ?>
-        <p>No chat messages.</p>
-<?php else: ?>
-        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
-                <p class="text-white-50 mb-0">Latest <?php echo count($chatMessages)?> message(s), newest first.</p>
-                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Delete all chat messages?')">
-                        <input type="hidden" name="action" value="chat_clear">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <button class="btn btn-sm btn-danger" type="submit">Clear chat</button>
-                </form>
-        </div>
-        <table class="table table-dark table-sm align-middle">
-                <thead>
-                        <tr>
-                                <th scope="col">Time</th>
-                                <th scope="col">Author</th>
-                                <th scope="col">Message</th>
-                                <th scope="col" class="text-end"></th>
-                        </tr>
-                </thead>
-                <tbody>
-<?php foreach ($chatMessages as $m): ?>
-                        <tr>
-                                <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $m['posted']))?></td>
-                                <td><?php echo adminEsc($m['name'] !== '' ? $m['name'] : 'anonymous')?></td>
-                                <td>
-<?php if (!empty($m['deleted'])): ?>
-                                        <?php
-                                        $deletedBy = isset($m['deleted_by']) && is_string($m['deleted_by']) ? trim($m['deleted_by']) : '';
-                                        ?>
-                                        <span class="fst-italic text-white-50"><?php echo $deletedBy !== '' ? 'Message deleted by '.adminEsc($deletedBy) : 'Message deleted'?></span>
-<?php else: ?>
-                                        <?php echo nl2br(adminEsc($m['text']))?>
-<?php endif; ?>
-                                </td>
-                                <td class="text-end">
-                                        <form method="post" action="/admin" class="m-0" data-keep-scroll>
-                                                <input type="hidden" name="action" value="<?php echo !empty($m['deleted']) ? 'chat_purge' : 'chat_delete'; ?>">
-                                                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                                                <input type="hidden" name="id" value="<?php echo (int) $m['id']?>">
-                                                <button class="btn btn-sm btn-danger" type="submit"><?php echo !empty($m['deleted']) ? 'Remove' : 'Delete'; ?></button>
-                                        </form>
-                                </td>
-                        </tr>
-<?php endforeach;?>
-                </tbody>
-        </table>
-<?php endif; ?>
-</section>
 <section id="admin-panel-game" class="admin-panel" data-admin-panel="game" role="tabpanel" aria-labelledby="admin-tab-game" hidden>
         <h2 class="h5 mb-3">Game</h2>
 <?php if ($gameBroken): ?>
         <p class="text-danger">Could not read the game boards. Check the permissions of <code>var/game</code>.</p>
 <?php else: ?>
-        <div class="d-flex justify-content-between align-items-center gap-2 mb-3">
-                <h3 class="h6 mb-0">Today (<?php echo adminEsc($gameTodayKey)?>)</h3>
-                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Clear the leaderboard for today? This cannot be undone.')">
-                        <input type="hidden" name="action" value="game_clear">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <input type="hidden" name="board" value="today">
-                        <button class="btn btn-sm btn-danger" type="submit">Clear today</button>
-                </form>
-        </div>
+        <h3 class="h6 mb-3">Today (<?php echo adminEsc($gameTodayKey)?>)</h3>
 <?php if (empty($gameToday)): ?>
         <p>No scores today.</p>
 <?php else: ?>
@@ -1097,15 +988,7 @@ adminPageStart('Stream admin');
                 </tbody>
         </table>
 <?php endif; ?>
-        <div class="d-flex justify-content-between align-items-center gap-2 mb-3 mt-4">
-                <h3 class="h6 mb-0">All time</h3>
-                <form method="post" action="/admin" class="m-0" data-keep-scroll onsubmit="return confirm('Clear the all-time leaderboard? This cannot be undone.')">
-                        <input type="hidden" name="action" value="game_clear">
-                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
-                        <input type="hidden" name="board" value="alltime">
-                        <button class="btn btn-sm btn-danger" type="submit">Clear all-time</button>
-                </form>
-        </div>
+        <h3 class="h6 mb-3 mt-4">All time</h3>
 <?php if (empty($gameAlltime)): ?>
         <p>No all-time scores.</p>
 <?php else: ?>
@@ -1116,7 +999,9 @@ adminPageStart('Stream admin');
                                 <th scope="col">User</th>
                                 <th scope="col" class="text-end">Score</th>
                                 <th scope="col">Time</th>
+<?php if ($isOwner): ?>
                                 <th scope="col" class="text-end"></th>
+<?php endif; ?>
                         </tr>
                 </thead>
                 <tbody>
@@ -1126,6 +1011,7 @@ adminPageStart('Stream admin');
                                 <td><?php echo adminEsc($row['name'])?></td>
                                 <td class="text-end"><?php echo (int) $row['score']?></td>
                                 <td class="text-nowrap small text-white-50"><?php echo adminEsc(date('Y-m-d H:i:s', (int) $row['ts']))?></td>
+<?php if ($isOwner): ?>
                                 <td class="text-end">
                                         <form method="post" action="/admin" class="m-0" data-keep-scroll>
                                                 <input type="hidden" name="action" value="game_delete">
@@ -1135,6 +1021,7 @@ adminPageStart('Stream admin');
                                                 <button class="btn btn-sm btn-danger" type="submit">Delete</button>
                                         </form>
                                 </td>
+<?php endif; ?>
                         </tr>
 <?php endforeach;?>
                 </tbody>
@@ -1266,10 +1153,20 @@ adminPageStart('Stream admin');
         <div class="admin-card mb-3">
                 <h3 class="h6">Chat</h3>
                 <p class="mb-0">Chat is <strong><?php echo $chatEnabled ? 'enabled' : 'disabled'?></strong><?php if ($chatEnabled && !$chatConfigured): ?> (inactive without <code>chatSsoSecret</code>)<?php endif; ?>.</p>
+<?php if (!$chatConfigured): ?>
+                <div class="alert alert-warning mt-3 mb-0" role="alert">
+                        Set <code>chatSsoSecret</code> in <code>site-config.php</code>. The chat stays off on the live page until it is set.
+                </div>
+<?php endif; ?>
                 <form method="post" action="/admin" class="mt-3">
                         <input type="hidden" name="action" value="chat_toggle">
                         <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
                         <button class="btn btn-sm <?php echo $chatEnabled ? 'btn-outline-light' : 'btn-success'?>" type="submit"><?php echo $chatEnabled ? 'Disable chat' : 'Enable chat'?></button>
+                </form>
+                <form method="post" action="/admin" class="mt-3" onsubmit="return confirm('Clear all chat messages? This resets every feed.')">
+                        <input type="hidden" name="action" value="chat_clear">
+                        <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                        <button class="btn btn-sm btn-danger" type="submit">Clear chat</button>
                 </form>
         </div>
         <div class="admin-card">

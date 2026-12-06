@@ -3,9 +3,9 @@
 # on its tombstone; a viewer sees neither. Drives headless Chromium over CDP.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-STREAM_PORT="${CHAT_MOD_STREAM_PORT:-8159}"
-EVENTS_PORT="${CHAT_MOD_EVENTS_PORT:-8160}"
-CDP_PORT="${CHAT_MOD_CDP_PORT:-9359}"
+STREAM_PORT="${CHAT_MOD_STREAM_PORT:-8170}"
+EVENTS_PORT="${CHAT_MOD_EVENTS_PORT:-8171}"
+CDP_PORT="${CHAT_MOD_CDP_PORT:-9370}"
 BASE="http://127.0.0.1:$STREAM_PORT"
 EVENTS="http://127.0.0.1:$EVENTS_PORT"
 SECRET="chat-moderation-secret-0123456789"
@@ -13,12 +13,20 @@ TMP="$(mktemp -d)"
 STREAM_SRV=""
 EVENTS_SRV=""
 CHROME=""
+kill_ports() {
+  fuser -k "${STREAM_PORT}/tcp" "${EVENTS_PORT}/tcp" "${CDP_PORT}/tcp" 2>/dev/null || true
+  pkill -f "php -S 127.0.0.1:$STREAM_PORT " 2>/dev/null || true
+  pkill -f "php -S 127.0.0.1:$EVENTS_PORT " 2>/dev/null || true
+  pkill -f "remote-debugging-port=$CDP_PORT" 2>/dev/null || true
+}
 cleanup() {
+  kill_ports
   [ -n "$CHROME" ] && kill "$CHROME" 2>/dev/null || true
   [ -n "$STREAM_SRV" ] && kill "$STREAM_SRV" 2>/dev/null || true
   [ -n "$EVENTS_SRV" ] && kill "$EVENTS_SRV" 2>/dev/null || true
   rm -rf "$TMP"
 }
+kill_ports
 trap cleanup EXIT
 
 cat >"$TMP/events.php" <<'PHP'
@@ -97,6 +105,13 @@ BASE="$BASE" OP_COOKIE="$(auth_cookie 42)" VIEWER_COOKIE="$(auth_cookie 7)" \
 [ -n "$(auth_cookie 42)" ] || { echo "not ok - operator auth"; exit 1; }
 [ -n "$(auth_cookie 7)" ] || { echo "not ok - viewer auth"; exit 1; }
 
+ROOT="$ROOT" CHAT_DATA_DIR="$TMP/chat" php -r '
+  require getenv("ROOT") . "/includes/chat_store.php";
+  chatStoreAppend(chatStoreDir(), [
+    "uid" => 0, "name" => "ZEPPELIN RUN", "text" => "TROPHY TEST", "posted" => time(), "system" => true,
+  ], time());
+'
+
 chromium \
   --headless=new --no-sandbox --disable-gpu --disable-dev-shm-usage \
   --no-first-run --no-default-browser-check \
@@ -152,6 +167,17 @@ async function setCookie(value) {
   await send('Network.deleteCookies', { name: 'stream_chat', domain: '127.0.0.1' });
   await send('Network.setCookie', { name: 'stream_chat', value, domain: '127.0.0.1', path: '/' });
 }
+async function waitFor(expression, timeout = 5000) {
+  const deadline = Date.now() + timeout;
+  while (Date.now() < deadline) {
+    if (await ev(expression)) {
+      return true;
+    }
+    await sleep(150);
+  }
+  return false;
+}
+
 async function open(cookie) {
   await setCookie(cookie);
   await send('Page.navigate', { url: BASE + '/' });
@@ -182,6 +208,15 @@ ok('the tombstone offers Remove', await ev(hasPurge));
 await ev(`document.querySelector('.chat-message-purge').click()`);
 await sleep(900);
 ok('Remove drops the message and reloads the feed', await ev(messageGone));
+
+// A service message is removed at once, without a tombstone.
+const sysPresent = `(() => [...document.querySelectorAll('.chat-message')].some((el) => (el.querySelector('.chat-message-body')?.textContent || '').includes('TROPHY TEST')))()`;
+const sysLive = `(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => (el.querySelector('.chat-message-body')?.textContent || '').includes('TROPHY TEST')); return !!(m && m.querySelector('.chat-message-delete')); })()`;
+const sysGone = `(() => ![...document.querySelectorAll('.chat-message')].some((el) => (el.querySelector('.chat-message-body')?.textContent || '').includes('TROPHY TEST')))()`;
+ok('the service message survives the normal purge reload', await waitFor(sysPresent));
+ok('a service message has a delete control', await ev(sysLive));
+await ev(`(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => (el.querySelector('.chat-message-body')?.textContent || '').includes('TROPHY TEST')); if (m) m.querySelector('.chat-message-delete').click(); })()`);
+ok('a service message disappears without a tombstone', await waitFor(sysGone));
 
 ws.close();
 process.exit(failures === 0 ? 0 : 1);

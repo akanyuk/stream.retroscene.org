@@ -30,7 +30,17 @@ return array(
 );
 PHP
 
-STREAM_ADMIN_CONFIG="$CONFIG" RESTREAM_DIR="$TMP/restream" \
+GAME_DATA_DIR="$TMP/game" ROOT="$ROOT" php -r '
+        require getenv("ROOT") . "/includes/game_store.php";
+        $dir = getenv("GAME_DATA_DIR");
+        @mkdir($dir . "/daily", 0775, true);
+        $row = json_encode(["uid" => 1, "name" => "Alice", "score" => 100, "ts" => time()], JSON_UNESCAPED_SLASHES) . "\n";
+        file_put_contents($dir . "/alltime.jsonl", $row);
+        $day = gameDayKey(time(), "Europe/Moscow");
+        file_put_contents($dir . "/daily/" . $day . ".jsonl", $row);
+'
+
+STREAM_ADMIN_CONFIG="$CONFIG" RESTREAM_DIR="$TMP/restream" CHAT_DATA_DIR="$TMP/chat" GAME_DATA_DIR="$TMP/game" \
         php -S 127.0.0.1:"$PORT" -t "$ROOT/public_html" "$ROOT/router.php" \
         >"$TMP/server.log" 2>&1 &
 SRV=$!
@@ -56,6 +66,15 @@ expect_status() {
 }
 expect_match() {
         if printf '%s' "$1" | grep -Eq "$2"; then ok "$3"; else fail "$3 (no match: $2)"; fi
+}
+pos() {
+        printf '%s' "$1" | grep -boF "$2" | cut -d: -f1 | sed -n 1p
+}
+expect_before() { # body first second name
+        local a b
+        a="$(pos "$1" "$2")"
+        b="$(pos "$1" "$3")"
+        if [ -n "$a" ] && [ -n "$b" ] && [ "$a" -lt "$b" ]; then ok "$4"; else fail "$4 ($a/$b)"; fi
 }
 
 operator_cookie() { # alias op_exp_delta
@@ -120,19 +139,33 @@ expect_contains "$OWNER_BODY" 'data-admin-tab="settings"' 'owner sees the Settin
 expect_contains "$OWNER_BODY" 'value="save_settings"' 'owner gets the Settings save form'
 expect_contains "$OWNER_BODY" 'id="eventAlias"' 'owner edits the event alias in Settings'
 expect_contains "$OWNER_BODY" 'value="chat_toggle"' 'owner gets the chat toggle in Settings'
+expect_contains "$OWNER_BODY" 'value="chat_clear"' 'owner gets Clear chat in Settings'
+expect_contains "$OWNER_BODY" 'Logged as <strong>administrator' 'the owner is logged as administrator'
 expect_contains "$OWNER_BODY" 'value="save"' 'owner keeps the Branding save form'
 expect_missing "$OWNER_BODY" 'value="operator_toggle"' 'the operator toggle is gone'
 expect_missing "$OWNER_BODY" 'value="operator_password"' 'the operator password form is gone'
 expect_missing "$OWNER_BODY" 'id="operator-current-password"' 'the operator password is never shown'
 expect_contains "$OWNER_BODY" 'data-admin-tab="voting"' 'owner sees the Voting tab'
 expect_contains "$OWNER_BODY" 'data-admin-tab="restream"' 'owner sees the Restream tab'
+expect_missing "$OWNER_BODY" 'data-admin-tab="chat"' 'the Chat tab is gone'
+expect_missing "$OWNER_BODY" 'admin-panel-chat' 'the Chat panel is gone'
+expect_before "$OWNER_BODY" 'data-admin-tab="branding"' 'data-admin-tab="recordings"' 'Branding precedes Recordings'
+expect_before "$OWNER_BODY" 'data-admin-tab="recordings"' 'data-admin-tab="restream"' 'Recordings precedes Restream'
+expect_before "$OWNER_BODY" 'data-admin-tab="restream"' 'data-admin-tab="voting"' 'Restream precedes Voting'
+expect_before "$OWNER_BODY" 'data-admin-tab="voting"' 'data-admin-tab="game"' 'Voting precedes Game'
+expect_before "$OWNER_BODY" 'data-admin-tab="game"' 'data-admin-tab="settings"' 'Game precedes Settings'
+expect_contains "$OWNER_BODY" 'name="board" value="alltime"' 'owner may delete all-time rows'
+expect_missing "$OWNER_BODY" 'value="game_clear"' 'the clear buttons are gone'
 expect_contains "$OWNER_BODY" "activate('branding', false)" 'owner lands on Branding by default'
 
 # An events manager with a live op grant gets the operator panel.
 OPERATOR_BODY="$(dashboard "$OPJAR")"
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="recordings"' 'operator sees Recordings'
-expect_contains "$OPERATOR_BODY" 'data-admin-tab="chat"' 'operator sees Chat'
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="game"' 'operator sees Game'
+expect_contains "$OPERATOR_BODY" 'Logged as <strong>Event Manager' 'the operator name is in the header'
+expect_missing "$OPERATOR_BODY" 'data-admin-tab="chat"' 'operator has no Chat tab'
+expect_missing "$OPERATOR_BODY" 'name="board" value="alltime"' 'operator has no all-time delete'
+expect_missing "$OPERATOR_BODY" 'value="game_clear"' 'operator has no clear buttons'
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="voting"' 'operator sees the Voting tab'
 expect_contains "$OPERATOR_BODY" 'data-admin-tab="restream"' 'operator sees the Restream tab'
 expect_contains "$OPERATOR_BODY" 'value="save"' 'operator may edit Branding'
@@ -160,18 +193,40 @@ expect_status "$STATUS" 303 'operator may toggle live voting'
 STATUS="$(post "$OPJAR" restream_save --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live' --data-urlencode 'restreamKey=live_test')"
 expect_status "$STATUS" 303 'operator may save restream settings'
 
-for ACTION in chat_toggle save_settings; do
+for ACTION in chat_toggle save_settings chat_clear; do
         STATUS="$(post "$OPJAR" "$ACTION")"
         expect_status "$STATUS" 403 "operator is refused: $ACTION"
 done
+
+STATUS="$(post "$OPJAR" game_delete --data-urlencode 'board=today' --data-urlencode 'uid=1')"
+expect_status "$STATUS" 303 'operator may delete a today score'
+STATUS="$(post "$OPJAR" game_delete --data-urlencode 'board=alltime' --data-urlencode 'uid=1')"
+expect_status "$STATUS" 403 'operator cannot delete an all-time score'
+STATUS="$(post "$OWNER" game_delete --data-urlencode 'board=alltime' --data-urlencode 'uid=1')"
+expect_status "$STATUS" 303 'owner may delete an all-time score'
+STATUS="$(post "$OWNER" chat_clear)"
+expect_status "$STATUS" 303 'owner may clear the chat'
+STATUS="$(post "$OWNER" game_clear --data-urlencode 'board=today')"
+expect_status "$STATUS" 303 'the removed clear action falls through as unknown'
 
 # Expired or foreign-event grants are not operators.
 EXPIRED_BODY="$(dashboard "$EXPIREDJAR")"
 expect_contains "$EXPIRED_BODY" 'name="password"' 'an expired grant shows the login form'
 expect_contains "$EXPIRED_BODY" 'id="admin-events-login"' 'the login form offers events login'
 expect_contains "$EXPIRED_BODY" 'Log in via events' 'the events login button is labelled'
+expect_before "$EXPIRED_BODY" 'id="admin-events-login"' '<summary>Full access</summary>' 'events login precedes Full access'
+expect_contains "$EXPIRED_BODY" '<details class="admin-card mt-3">' 'Full access is collapsible'
+expect_missing "$EXPIRED_BODY" 'autofocus' 'the collapsed Full access form does not autofocus'
+expect_contains "$EXPIRED_BODY" 'stream_admin_logout=; Max-Age=0' 'the events login clears the local marker'
 FOREIGN_BODY="$(dashboard "$FOREIGNJAR")"
 expect_contains "$FOREIGN_BODY" 'name="password"' 'a grant for another event shows the login form'
+
+# Full access clears the local logout marker too.
+MARKERJAR="$TMP/marker.jar"
+printf '# Netscape HTTP Cookie File\n127.0.0.1\tFALSE\t/\tFALSE\t0\tstream_admin_logout\t1\n' >"$MARKERJAR"
+login "$MARKERJAR" owner-secret
+MARKER_BODY="$(dashboard "$MARKERJAR")"
+expect_contains "$MARKER_BODY" 'data-admin-tab="branding"' 'owner login clears the logout marker'
 
 # Operator logout also clears the chat grant.
 LOGOUT_TOKEN="$(csrf "$OPJAR")"
@@ -179,7 +234,12 @@ LOGOUT_HEADERS="$(curl -s -D - -o /dev/null -b "$OPJAR" -c "$OPJAR" -X POST "$BA
         --data-urlencode 'action=logout' --data-urlencode "csrf=$LOGOUT_TOKEN")"
 expect_match "$(printf '%s' "$LOGOUT_HEADERS" | head -1)" '303' 'operator logs out'
 expect_match "$LOGOUT_HEADERS" 'stream_chat=deleted' 'operator logout expires the chat cookie'
-expect_match "$LOGOUT_HEADERS" 'Location: http://127.0.0.1:1/\?action=logout' 'operator logout ends the events session'
+expect_match "$LOGOUT_HEADERS" 'stream_admin_logout=1' 'operator logout sets the local marker'
+expect_match "$LOGOUT_HEADERS" 'Location: /admin' 'operator logout returns to the admin login'
+expect_missing "$LOGOUT_HEADERS" 'events.retroscene.org' 'operator logout does not touch events'
+AFTER_LOGOUT="$(dashboard "$OPJAR")"
+expect_contains "$AFTER_LOGOUT" 'name="password"' 'the marker suppresses operator auto-login'
+expect_missing "$AFTER_LOGOUT" 'data-admin-tab="branding"' 'the logged-out operator sees the login page'
 
 # The owner edits the alias; the config follows.
 STATUS="$(post "$OWNER" save_settings --data-urlencode 'eventAlias=new-alias')"
