@@ -44,7 +44,8 @@ $gameTitle = $const['gameTitle'] ?? 'ZEPPELIN RUN';
 // can hide the login prompt. The chat cookie is decoded only when the chat is
 // on and the secret exists; the uid, name and secret are never rendered.
 require_once __DIR__.'/../chat_token.php';
-$siteConfig = @include dirname(__DIR__, 2).'/site-config.php';
+$configFile = getenv('STREAM_CONFIG') ?: dirname(__DIR__, 2).'/site-config.php';
+$siteConfig = is_file($configFile) ? @include $configFile : array();
 if (!is_array($siteConfig)) {
         $siteConfig = array();
 }
@@ -128,11 +129,11 @@ include __DIR__.'/../header.php';
                                                                                         <span class="offline-game-title"><?php echo htmlspecialchars($gameTitle, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8'); ?></span>
                                                                                 </span>
                                                                         </a>
-<?php if (!$offlineAuthed && $offlineSaving): ?>
-                                                                        <div id="offline-user" class="offline-user">
+<?php if ($offlineSaving): ?>
+                                                                        <div id="offline-user" class="offline-user"<?php echo $offlineAuthed ? ' hidden' : ''; ?>>
                                                                                 <a href="<?php echo htmlspecialchars($offlineLoginUrl, ENT_QUOTES, 'UTF-8'); ?>" target="_blank" rel="noopener">Log in via events to save scores</a>
                                                                         </div>
-<?php elseif (!$offlineSaving): ?>
+<?php else: ?>
                                                                         <div id="offline-user" class="offline-user">Scores are read-only</div>
 <?php endif; ?>
                                                                 </div>

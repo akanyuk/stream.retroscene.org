@@ -652,9 +652,24 @@
     state.pollTimer = setInterval(poll, document.hidden ? POLL_HIDDEN : POLL_VISIBLE);
   }
 
+  /**
+   * Keeps the offline game card in step with the chat login state.
+   */
+  function updateOfflinePrompt(authed) {
+    var prompt = document.getElementById('offline-user');
+    if (!prompt) {
+      return;
+    }
+    if (!prompt.querySelector('a')) {
+      return;
+    }
+    prompt.hidden = authed === true;
+  }
+
   function showLogin() {
     var nearBottom = isNearBottom();
     state.authed = false;
+    updateOfflinePrompt(false);
     if (dom.form) {
       dom.form.hidden = true;
     }
@@ -702,6 +717,7 @@
   function showComposer() {
     var nearBottom = isNearBottom();
     state.authed = true;
+    updateOfflinePrompt(true);
     if (dom.login) {
       dom.login.hidden = true;
     }

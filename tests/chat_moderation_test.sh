@@ -183,6 +183,11 @@ async function open(cookie) {
   await send('Page.navigate', { url: BASE + '/' });
   await sleep(1200);
 }
+async function openGuest() {
+  await send('Network.deleteCookies', { name: 'stream_chat', domain: '127.0.0.1' });
+  await send('Page.navigate', { url: BASE + '/' });
+  await sleep(1200);
+}
 const hasDelete = `(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => (el.querySelector('.chat-message-body')?.textContent || '') === 'delete me'); return !!(m && m.querySelector('.chat-message-delete')); })()`;
 const tombstone = `(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => el.getAttribute('data-name') === 'Pilot' && el.classList.contains('tombstone')); return m ? m.querySelector('.chat-message-body').textContent : ''; })()`;
 const hasPurge = `(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => el.classList.contains('tombstone')); return !!(m && m.querySelector('.chat-message-purge')); })()`;
@@ -217,6 +222,13 @@ ok('the service message survives the normal purge reload', await waitFor(sysPres
 ok('a service message has a delete control', await ev(sysLive));
 await ev(`(() => { const m = [...document.querySelectorAll('.chat-message')].find((el) => (el.querySelector('.chat-message-body')?.textContent || '').includes('TROPHY TEST')); if (m) m.querySelector('.chat-message-delete').click(); })()`);
 ok('a service message disappears without a tombstone', await waitFor(sysGone));
+
+// The offline game card follows the chat login state in the server render.
+const signedHtml = await ev(`fetch('/', { credentials: 'same-origin' }).then((r) => r.text())`);
+ok('the game card hides the login prompt when signed in', /id="offline-user"[^>]*\shidden/.test(signedHtml));
+await openGuest();
+const guestHtml = await ev(`fetch('/', { credentials: 'same-origin' }).then((r) => r.text())`);
+ok('the game card asks to log in when signed out', /id="offline-user"/.test(guestHtml) && !/id="offline-user"[^>]*\shidden/.test(guestHtml));
 
 ws.close();
 process.exit(failures === 0 ? 0 : 1);
