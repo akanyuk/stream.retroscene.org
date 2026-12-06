@@ -126,13 +126,13 @@ body {
 }
 
 .nav-masthead .nav-link-hls {
-  color: #ffb74d;
+  color: #3d7927;
 }
 
 .nav-masthead .nav-link-hls:hover,
 .nav-masthead .nav-link-hls:focus {
-  color: #ffd08a;
-  border-bottom-color: rgba(255, 183, 77, .5);
+  color: #3d7927;
+  border-bottom-color: rgb(61 139 40 / 0.5);
 }
 
 /* Icon-only navigation is the mobile layout; desktop keeps the text links. */
