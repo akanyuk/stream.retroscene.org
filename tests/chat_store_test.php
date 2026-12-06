@@ -194,12 +194,13 @@ $deleteDir = $root . '/delete';
 mkdir($deleteDir, 0775, true);
 chatStoreAppend($deleteDir, ['uid' => 7, 'name' => 'Ada', 'text' => 'alpha', 'posted' => 1000], 1000);
 chatStoreAppend($deleteDir, ['uid' => 8, 'name' => 'Bob', 'text' => 'beta', 'posted' => 1001], 1001);
-assert_same('delete reports success for an existing id', true, chatStoreDelete($deleteDir, 1));
+assert_same('delete reports success for an existing id', true, chatStoreDelete($deleteDir, 1, 'Ada'));
 assert_same('delete reports failure for a missing id', false, chatStoreDelete($deleteDir, 99));
 $deleted = chatStoreRead($deleteDir, 1100)['messages'];
 assert_same('tombstone record is still returned', [1, 2], array_column($deleted, 'id'));
 assert_same('tombstone has deleted true', true, $deleted[0]['deleted']);
 assert_same('tombstone text is empty', '', $deleted[0]['text']);
+assert_same('tombstone records the deleter name', 'Ada', $deleted[0]['deleted_by']);
 assert_same('other records are untouched', 'beta', $deleted[1]['text']);
 
 // Purge: a tombstone can be removed from the log entirely, clients refetch.

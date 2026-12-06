@@ -54,7 +54,11 @@ function chatHistoryPayload(array $store, int $afterId, array $online = array(),
     $deleted = array();
     foreach (($store['messages'] ?? array()) as $message) {
         if (!empty($message['deleted'])) {
-            $deleted[] = (int) $message['id'];
+            $deletedBy = $message['deleted_by'] ?? '';
+            $deleted[] = array(
+                'id' => (int) $message['id'],
+                'by' => is_string($deletedBy) ? $deletedBy : '',
+            );
         }
         if ((int) $message['id'] > $afterId) {
             $messages[] = $message;

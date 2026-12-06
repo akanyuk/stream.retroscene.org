@@ -44,6 +44,7 @@
     authPending: null,
     authed: null,
     operator: false,
+    userName: '',
     online: [],
     onlineView: false,
     presenceTimer: null,
@@ -294,13 +295,16 @@
     if (record.deleted) {
       element.classList.add('tombstone');
       body.style.color = '';
-      body.textContent = 'Message deleted by moderator';
+      var deleter = record.deleted_by ? String(record.deleted_by) : '';
+      body.textContent = deleter !== '' ? 'Message deleted by ' + deleter : 'Message deleted';
+      syncModeration(element, element.chatRecord || record);
       return;
     }
     element.classList.remove('tombstone');
     var systemColor = record.accent === 'silver' ? '#d7d9e0' : '#ffd166';
     body.style.color = record.system ? systemColor : messageColor(record.name);
     body.textContent = '';
+    syncModeration(element, element.chatRecord || record);
     var text = normalizeMessageText(record.text);
     if (record.system) {
       // Keep the trophy in its own span so a silver announcement can tint it.
@@ -364,6 +368,7 @@
     body.className = 'chat-message-body';
     body.style.color = messageColor(record.name);
     element.appendChild(body);
+    element.chatRecord = record;
     fillMessageBody(element, record);
 
     return element;
@@ -400,7 +405,7 @@
     }
     if (state.elements[id]) {
       if (record.deleted) {
-        markDeleted(id);
+        markDeleted(id, record.deleted_by);
       }
       return false;
     }
@@ -421,12 +426,65 @@
   /**
    * Turns an already rendered message into a tombstone.
    */
-  function markDeleted(id) {
+  function markDeleted(id, deletedBy) {
     var element = state.elements[id];
-    if (!element || element.classList.contains('tombstone')) {
+    if (!element) {
       return;
     }
-    fillMessageBody(element, { deleted: true });
+    var record = element.chatRecord || {};
+    record.deleted = true;
+    record.text = '';
+    record.deleted_by = deletedBy ? String(deletedBy) : '';
+    element.chatRecord = record;
+    fillMessageBody(element, record);
+  }
+
+  /**
+   * Shows or hides the per-message moderation control for the current role.
+   * A live message gets Delete; a tombstone gets Remove.
+   */
+  function syncModeration(element, record) {
+    if (!element) {
+      return;
+    }
+    var head = element.querySelector('.chat-message-head');
+    if (!head) {
+      return;
+    }
+    var actions = head.querySelector('.chat-message-actions');
+    if (!state.operator) {
+      if (actions) {
+        actions.remove();
+      }
+      return;
+    }
+    if (!actions) {
+      actions = document.createElement('span');
+      actions.className = 'chat-message-actions';
+      head.appendChild(actions);
+    }
+    actions.textContent = '';
+    var button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'chat-message-action';
+    button.setAttribute('data-id', String(record.id));
+    if (record.deleted) {
+      button.classList.add('chat-message-purge');
+      button.textContent = 'Remove';
+      button.setAttribute('aria-label', 'Remove deleted message');
+    } else {
+      button.classList.add('chat-message-delete');
+      button.textContent = '\u00d7';
+      button.setAttribute('aria-label', 'Delete message by ' + (record.name ? String(record.name) : 'anonymous'));
+    }
+    actions.appendChild(button);
+  }
+
+  function refreshModeration() {
+    Object.keys(state.elements).forEach(function (id) {
+      var element = state.elements[id];
+      syncModeration(element, element.chatRecord || {});
+    });
   }
 
   function isNearBottom() {
@@ -500,7 +558,13 @@
     }
     state.epoch = epoch;
 
-    updateOnline(Array.isArray(payload.online) ? payload.online : []);
+    var online = Array.isArray(payload.online) ? payload.online : [];
+    updateOnline(online);
+    online.forEach(function (user) {
+      if (user && user.me && user.name) {
+        state.userName = String(user.name);
+      }
+    });
 
     var nearBottom = isNearBottom();
     var added = 0;
@@ -519,11 +583,12 @@
     });
 
     deletedIds.forEach(function (value) {
-      var id = Number(value);
+      var id = Number(value && typeof value === 'object' ? value.id : value);
+      var by = value && typeof value === 'object' ? value.by : '';
       if (!isFinite(id)) {
         return;
       }
-      markDeleted(id);
+      markDeleted(id, by);
       if (id > state.afterId) {
         state.afterId = id;
       }
@@ -627,6 +692,7 @@
       window.streamChat = {};
     }
     window.streamChat.operator = state.operator;
+    refreshModeration();
   }
 
   function showComposer() {
@@ -699,6 +765,7 @@
       if (!payload || !payload.user) {
         throw new Error('shape');
       }
+      state.userName = payload.user.name ? String(payload.user.name) : state.userName;
       applyOperator(payload.operator === true);
       showComposer();
       return true;
@@ -710,6 +777,77 @@
     });
 
     return state.authPending;
+  }
+
+  /**
+   * Sends one moderation action with the signed chat cookie.
+   */
+  function moderateRequest(action, id) {
+    return fetch('/api/chat?action=' + action, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers: {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'X-Requested-With': 'XMLHttpRequest'
+      },
+      body: JSON.stringify({ id: id })
+    }).then(function (response) {
+      if (!response.ok) {
+        throw new Error('moderation');
+      }
+      return response.json();
+    });
+  }
+
+  /**
+   * Soft-deletes one message optimistically; reverts when the server refuses.
+   */
+  function deleteMessage(element, id) {
+    if (!window.confirm('Delete this message?')) {
+      return;
+    }
+    var original = element.chatRecord;
+    var optimistic = Object.assign({}, original, {
+      deleted: true,
+      text: '',
+      deleted_by: state.userName || 'moderator'
+    });
+    element.chatRecord = optimistic;
+    fillMessageBody(element, optimistic);
+    element.setAttribute('data-text', '');
+    moderateRequest('delete', id).then(function (payload) {
+      var record = element.chatRecord || optimistic;
+      record.deleted = true;
+      record.text = '';
+      record.deleted_by = payload && payload.deleted_by
+        ? String(payload.deleted_by)
+        : (state.userName || '');
+      element.chatRecord = record;
+      fillMessageBody(element, record);
+    }).catch(function () {
+      element.chatRecord = original;
+      fillMessageBody(element, original);
+      setStatus('Could not delete the message');
+    });
+  }
+
+  /**
+   * Permanently removes an existing tombstone; the new epoch resets the feed.
+   */
+  function purgeMessage(id) {
+    if (!window.confirm('Remove permanently? This also resets the feed for everyone.')) {
+      return;
+    }
+    moderateRequest('purge', id).then(function (payload) {
+      if (payload && payload.epoch != null) {
+        state.epoch = String(payload.epoch);
+      }
+      resetFeed();
+      loadHistory();
+    }).catch(function () {
+      setStatus('Could not remove the message');
+    });
   }
 
   /**
@@ -1139,6 +1277,25 @@
     });
 
     dom.messages.addEventListener('click', function (event) {
+      var action = event.target.closest('.chat-message-delete, .chat-message-purge');
+      if (action) {
+        event.preventDefault();
+        event.stopPropagation();
+        var message = action.closest('.chat-message');
+        if (!message) {
+          return;
+        }
+        var id = Number(message.getAttribute('data-id'));
+        if (!isFinite(id) || id <= 0) {
+          return;
+        }
+        if (action.classList.contains('chat-message-purge')) {
+          purgeMessage(id);
+        } else {
+          deleteMessage(message, id);
+        }
+        return;
+      }
       var quote = event.target.closest('.chat-quote');
       if (quote) {
         event.preventDefault();

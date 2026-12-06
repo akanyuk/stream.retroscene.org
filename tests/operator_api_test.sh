@@ -152,6 +152,98 @@ HISTORY="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" -H "Cookie: stre
 if printf '%s' "$HISTORY" | json_flag; then echo "not ok - history reports the revoked manager"; exit 1; fi
 echo "ok - a revoked manager loses the grant"
 
+# Moderation: an operator may delete and purge; a viewer may not.
+VIEWER_COOKIE="$(cookie_from_headers)"
+POST_JSON="$(curl -s -X POST "$BASE/api/chat?action=post" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data '{"text":"moderate me"}')"
+MSG_ID="$(printf '%s' "$POST_JSON" | php -r '$d=json_decode(stream_get_contents(STDIN), true); echo $d["message"]["id"] ?? 0;')"
+[ "$MSG_ID" -gt 0 ] || { echo "not ok - operator can post a message"; exit 1; }
+echo "ok - operator can post a message"
+
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$VIEWER_COOKIE" --data "{\"id\":$MSG_ID}")"
+[ "$STATUS" = "403" ] || { echo "not ok - a viewer cannot delete (got $STATUS)"; exit 1; }
+echo "ok - a viewer cannot delete"
+
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  --data "{\"id\":$MSG_ID}")"
+[ "$STATUS" = "401" ] || { echo "not ok - delete needs a session (got $STATUS)"; exit 1; }
+echo "ok - delete needs a session"
+
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' "$BASE/api/chat?action=delete")"
+[ "$STATUS" = "405" ] || { echo "not ok - GET delete is rejected (got $STATUS)"; exit 1; }
+echo "ok - GET delete is rejected"
+
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data '{"id":0}')"
+[ "$STATUS" = "400" ] || { echo "not ok - an invalid id is rejected (got $STATUS)"; exit 1; }
+echo "ok - an invalid id is rejected"
+
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data '{"id":99999}')"
+[ "$STATUS" = "404" ] || { echo "not ok - an unknown message is rejected (got $STATUS)"; exit 1; }
+echo "ok - an unknown message is rejected"
+
+DELETE_JSON="$(curl -s -X POST "$BASE/api/chat?action=delete" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data "{\"id\":$MSG_ID}")"
+printf '%s' "$DELETE_JSON" | php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  exit(is_array($d) && ($d["ok"] ?? null) === true && (int)($d["id"] ?? 0) > 0 && ($d["deleted_by"] ?? "") === "Pilot" ? 0 : 1);
+' || { echo "not ok - operator deletes with the actor name ($DELETE_JSON)"; exit 1; }
+echo "ok - operator deletes with the actor name"
+
+HISTORY="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" -H "Cookie: stream_chat=$OP_COOKIE")"
+printf '%s' "$HISTORY" | php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  $hit = null;
+  foreach ($d["deleted"] ?? [] as $row) {
+    if (is_array($row) && (int)($row["id"] ?? 0) > 0 && ($row["by"] ?? "") === "Pilot") { $hit = $row; }
+  }
+  exit($hit === null ? 1 : 0);
+' || { echo "not ok - history carries the tombstone actor"; exit 1; }
+echo "ok - history carries the tombstone actor"
+
+# A live message cannot be purged; the tombstone can, and the epoch changes.
+POST_JSON="$(curl -s -X POST "$BASE/api/chat?action=post" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data '{"text":"purge me later"}')"
+LIVE_ID="$(printf '%s' "$POST_JSON" | php -r '$d=json_decode(stream_get_contents(STDIN), true); echo $d["message"]["id"] ?? 0;')"
+STATUS="$(curl -s -o /dev/null -w '%{http_code}' -X POST "$BASE/api/chat?action=purge" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data "{\"id\":$LIVE_ID}")"
+[ "$STATUS" = "400" ] || { echo "not ok - a live message cannot be purged (got $STATUS)"; exit 1; }
+echo "ok - a live message cannot be purged"
+
+BEFORE_EPOCH="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["epoch"] ?? "";')"
+PURGE_JSON="$(curl -s -X POST "$BASE/api/chat?action=purge" \
+  -H "Origin: $BASE" -H 'X-Requested-With: XMLHttpRequest' -H 'Content-Type: application/json' \
+  -H "Cookie: stream_chat=$OP_COOKIE" --data "{\"id\":$MSG_ID}")"
+printf '%s' "$PURGE_JSON" | php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  exit(is_array($d) && ($d["ok"] ?? null) === true && is_string($d["epoch"] ?? null) && $d["epoch"] !== "" ? 0 : 1);
+' || { echo "not ok - operator purges a tombstone ($PURGE_JSON)"; exit 1; }
+echo "ok - operator purges a tombstone"
+
+AFTER_EPOCH="$(curl -fsS "$BASE/api/chat?action=history&after_id=0" | php -r '$d=json_decode(stream_get_contents(STDIN),true); echo $d["epoch"] ?? "";')"
+[ "$BEFORE_EPOCH" != "$AFTER_EPOCH" ] || { echo "not ok - purge issues a new epoch"; exit 1; }
+echo "ok - purge issues a new epoch"
+
+HISTORY="$(curl -fsS "$BASE/api/chat?action=history&after_id=0")"
+printf '%s' "$HISTORY" | MSG_ID="$MSG_ID" php -r '
+  $d = json_decode(stream_get_contents(STDIN), true);
+  foreach ($d["messages"] ?? [] as $m) {
+    if ((int)($m["id"] ?? 0) === (int)getenv("MSG_ID")) exit(1);
+  }
+  exit(0);
+' || { echo "not ok - purge removes the message"; exit 1; }
+echo "ok - purge removes the message"
+
 # An unreachable events site never grants operator rights and never blocks chat.
 kill "$EVENTS_SRV" 2>/dev/null || true
 EVENTS_SRV=""

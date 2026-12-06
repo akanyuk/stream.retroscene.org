@@ -338,6 +338,88 @@ case 'presence':
         http_response_code(204);
         exit;
 
+case 'delete':
+        chatRequirePost();
+        chatRequireSameOrigin();
+        $session = chatSessionFromCookie($ssoSecret, $now);
+        if ($session === null) {
+                chatRespond(401, array('error' => 'Not authenticated'));
+        }
+        if (!chatOperatorActive($session, chatEventAlias($const), $now)) {
+                chatRespond(403, array('error' => 'Forbidden'));
+        }
+        $body = chatJsonBody();
+        $id = isset($body['id']) && is_int($body['id']) ? $body['id'] : 0;
+        if ($id <= 0) {
+                chatRespond(400, array('error' => 'Invalid message'));
+        }
+        if (!chatStoreDelete($dir, $id, (string) $session['name'])) {
+                $data = chatStoreRead($dir, $now);
+                if ($data === false) {
+                        chatRespond(503, array('error' => 'Chat storage is unavailable'));
+                }
+                $exists = false;
+                foreach ($data['messages'] as $message) {
+                        if ((int) $message['id'] === $id) {
+                                $exists = true;
+                                break;
+                        }
+                }
+                chatRespond($exists ? 503 : 404, array('error' => $exists ? 'Chat storage is unavailable' : 'Message not found'));
+        }
+        chatRespond(200, array(
+                'ok' => true,
+                'id' => $id,
+                'deleted_by' => (string) $session['name'],
+        ));
+        break;
+
+case 'purge':
+        chatRequirePost();
+        chatRequireSameOrigin();
+        $session = chatSessionFromCookie($ssoSecret, $now);
+        if ($session === null) {
+                chatRespond(401, array('error' => 'Not authenticated'));
+        }
+        if (!chatOperatorActive($session, chatEventAlias($const), $now)) {
+                chatRespond(403, array('error' => 'Forbidden'));
+        }
+        $body = chatJsonBody();
+        $id = isset($body['id']) && is_int($body['id']) ? $body['id'] : 0;
+        if ($id <= 0) {
+                chatRespond(400, array('error' => 'Invalid message'));
+        }
+        $data = chatStoreRead($dir, $now);
+        if ($data === false) {
+                chatRespond(503, array('error' => 'Chat storage is unavailable'));
+        }
+        $target = null;
+        foreach ($data['messages'] as $message) {
+                if ((int) $message['id'] === $id) {
+                        $target = $message;
+                        break;
+                }
+        }
+        if ($target === null) {
+                chatRespond(404, array('error' => 'Message not found'));
+        }
+        if (empty($target['deleted'])) {
+                chatRespond(400, array('error' => 'Message is not deleted'));
+        }
+        if (!chatStorePurge($dir, $id)) {
+                chatRespond(503, array('error' => 'Chat storage is unavailable'));
+        }
+        $after = chatStoreRead($dir, $now);
+        if ($after === false) {
+                chatRespond(503, array('error' => 'Chat storage is unavailable'));
+        }
+        chatRespond(200, array(
+                'ok' => true,
+                'id' => $id,
+                'epoch' => (string) $after['epoch'],
+        ));
+        break;
+
 case 'post':
         chatRequirePost();
         chatRequireSameOrigin();

@@ -65,7 +65,7 @@ assert_same('http page rejects an https origin', false, chatIsSameOrigin([
 $store = [
     'epoch' => 'abc123',
     'messages' => [
-        ['id' => 4, 'uid' => 7, 'name' => 'Ada', 'text' => '', 'posted' => 1000, 'deleted' => true],
+        ['id' => 4, 'uid' => 7, 'name' => 'Ada', 'text' => '', 'posted' => 1000, 'deleted' => true, 'deleted_by' => 'Mod'],
         ['id' => 5, 'uid' => 7, 'name' => 'Ada', 'text' => 'old', 'posted' => 1001, 'deleted' => false],
         ['id' => 6, 'uid' => 8, 'name' => 'Bob', 'text' => 'new', 'posted' => 1002, 'deleted' => false],
         ['id' => 7, 'uid' => 8, 'name' => 'Bob', 'text' => '', 'posted' => 1003, 'deleted' => true],
@@ -76,8 +76,9 @@ assert_same('history payload is enabled', true, $payload['enabled']);
 assert_same('history payload passes the epoch through', 'abc123', $payload['epoch']);
 assert_same('history payload only returns messages newer than after_id', [6, 7], array_column($payload['messages'], 'id'));
 assert_same('a tombstone newer than after_id appears in messages', 7, $payload['messages'][1]['id']);
-assert_same('deleted lists every tombstone id', [4, 7], $payload['deleted']);
-assert_same('deleted includes an id older than after_id', true, in_array(4, $payload['deleted'], true));
+assert_same('deleted lists every tombstone id', [4, 7], array_column($payload['deleted'], 'id'));
+assert_same('deleted carries the deleter name', ['Mod', ''], array_column($payload['deleted'], 'by'));
+assert_same('deleted includes an id older than after_id', true, in_array(4, array_column($payload['deleted'], 'id'), true));
 assert_same('empty after_id returns everything', [4, 5, 6, 7], array_column(chatHistoryPayload($store, 0)['messages'], 'id'));
 assert_same('an empty store yields empty lists', [], chatHistoryPayload(['epoch' => 'e', 'messages' => []], 0)['deleted']);
 $online = [

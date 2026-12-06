@@ -679,7 +679,10 @@ if ($requestMethod === 'POST') {
                         adminFlash('danger', 'Message not found.');
                         adminRedirect();
                 }
-                if (chatStoreDelete(chatStoreDir(), $id)) {
+                $actor = $isOwner
+                        ? 'administrator'
+                        : (isset($operatorSession['name']) && is_string($operatorSession['name']) ? $operatorSession['name'] : 'administrator');
+                if (chatStoreDelete(chatStoreDir(), $id, $actor)) {
                         adminFlash('success', 'Message deleted.');
                 } else {
                         adminFlash('danger', 'Could not delete the message.');
@@ -1024,7 +1027,10 @@ adminPageStart('Stream admin');
                                 <td><?php echo adminEsc($m['name'] !== '' ? $m['name'] : 'anonymous')?></td>
                                 <td>
 <?php if (!empty($m['deleted'])): ?>
-                                        <span class="fst-italic text-white-50">Message deleted by moderator</span>
+                                        <?php
+                                        $deletedBy = isset($m['deleted_by']) && is_string($m['deleted_by']) ? trim($m['deleted_by']) : '';
+                                        ?>
+                                        <span class="fst-italic text-white-50"><?php echo $deletedBy !== '' ? 'Message deleted by '.adminEsc($deletedBy) : 'Message deleted'?></span>
 <?php else: ?>
                                         <?php echo nl2br(adminEsc($m['text']))?>
 <?php endif; ?>

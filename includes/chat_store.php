@@ -284,7 +284,7 @@ function chatStoreAppend(string $dir, array $record, int $now): array|false {
  * Returns false when the id is not present, the lock cannot be taken, a read
  * fails or the write fails.
  */
-function chatStoreDelete(string $dir, int $id): bool {
+function chatStoreDelete(string $dir, int $id, string $deletedBy = ''): bool {
     if (!is_dir($dir)) {
         return false;
     }
@@ -302,6 +302,9 @@ function chatStoreDelete(string $dir, int $id): bool {
             if ($message['id'] === $id) {
                 $messages[$index]['deleted'] = true;
                 $messages[$index]['text'] = '';
+                if ($deletedBy !== '') {
+                    $messages[$index]['deleted_by'] = $deletedBy;
+                }
                 $found = true;
             }
         }
@@ -603,7 +606,7 @@ function chatStoreLoadMessages(string $dir): array|false {
         if (!is_string($record['name']) || !is_string($record['text'])) {
             continue;
         }
-        $messages[] = [
+        $message = [
             'id' => (int)$record['id'],
             'uid' => (int)$record['uid'],
             'name' => $record['name'],
@@ -615,6 +618,10 @@ function chatStoreLoadMessages(string $dir): array|false {
                 ? $record['accent']
                 : '',
         ];
+        if (isset($record['deleted_by']) && is_string($record['deleted_by'])) {
+            $message['deleted_by'] = $record['deleted_by'];
+        }
+        $messages[] = $message;
     }
     chatStoreSortMessages($messages);
     return $messages;

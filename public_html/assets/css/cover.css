@@ -1052,6 +1052,9 @@ main.inner.cover {
 }
 
 .chat-message-head {
+  display: flex;
+  align-items: center;
+  gap: .2rem;
   font-size: .8rem;
   color: rgba(255, 255, 255, .6);
 }
@@ -1063,6 +1066,47 @@ main.inner.cover {
 
 .chat-message-time {
   color: rgba(255, 255, 255, .45);
+}
+
+.chat-message-actions {
+  display: none;
+  align-items: center;
+  gap: .25rem;
+  margin-left: auto;
+}
+
+.chat-message:hover .chat-message-actions,
+.chat-message:focus-within .chat-message-actions {
+  display: inline-flex;
+}
+
+.chat-message-action {
+  padding: 0 .3rem;
+  font: inherit;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, .65);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 2px;
+  cursor: pointer;
+}
+
+.chat-message-action:hover,
+.chat-message-action:focus {
+  color: #fff;
+  border-color: rgba(255, 255, 255, .45);
+}
+
+.chat-message-action.chat-message-purge:hover,
+.chat-message-action.chat-message-purge:focus {
+  color: #ff9a9a;
+  border-color: #ff9a9a;
+}
+
+@media (hover: none) {
+  .chat-message-actions {
+    display: inline-flex;
+  }
 }
 
 .chat-message-body {
