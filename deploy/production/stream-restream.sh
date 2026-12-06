@@ -188,10 +188,16 @@ while :; do
         if [ "$ran" -ge 10 ]; then
             backoff=2
         fi
-        log "ffmpeg exited, retry in ${backoff}s"
-        sleep_state "$backoff" "$state" 0 0 "$last_error_at" "$last_error"
-        backoff=$((backoff * 2))
-        [ "$backoff" -gt "$BACKOFF_MAX" ] && backoff=$BACKOFF_MAX
+        retry="$backoff"
+        [ "$retry" -gt "$BACKOFF_MAX" ] && retry="$BACKOFF_MAX"
+        log "ffmpeg exited, retry in ${retry}s"
+        sleep_state "$retry" "$state" 0 0 "$last_error_at" "$last_error"
+        case "$backoff" in
+            2) backoff=5 ;;
+            5) backoff=10 ;;
+            10) backoff=30 ;;
+            *) backoff="$BACKOFF_MAX" ;;
+        esac
         continue
     fi
 
