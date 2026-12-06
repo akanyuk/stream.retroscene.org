@@ -108,6 +108,23 @@ done
 [ "$(sed -n 5p "$TMP/restream/state")" != "" ] && ok "the error line is recorded" || fail "no error line in state"
 if kill -0 "$SUP" 2>/dev/null; then ok "supervisor keeps running on errors"; else fail "supervisor exited on an unreachable target"; fi
 
+# ffmpeg prints the output URL on failure; the key must be redacted everywhere.
+if grep -q 'secret-key' "$TMP/restream/restream.log" "$TMP/restream/state" 2>/dev/null; then
+        fail "the stream key leaked into the log or state after an error"
+else
+        ok "the stream key stays out of the log and state after an error"
+fi
+if grep -q 'Connection refused' "$TMP/restream/restream.log" 2>/dev/null; then
+        ok "ffmpeg stderr is recorded after redaction"
+else
+        fail "ffmpeg stderr was not recorded"
+fi
+if [ "$(stat -c %a "$TMP/restream/ffmpeg.err" 2>/dev/null)" = "600" ]; then
+        ok "raw ffmpeg stderr is 0600"
+else
+        fail "raw ffmpeg stderr is not 0600"
+fi
+
 printf '0\nrtmp://127.0.0.1:1/live\nsecret-key\n' > "$TMP/restream/config"
 for _ in $(seq 1 100); do
         [ "$(state)" = "off" ] && break

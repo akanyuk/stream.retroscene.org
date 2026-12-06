@@ -13,15 +13,18 @@ SOURCE="${RESTREAM_SOURCE:-rtmp://127.0.0.1/<app>/<stream-key>}"
 CONFIG="$DIR/config"
 STATE="$DIR/state"
 LOG="$DIR/restream.log"
+RAWERR="$DIR/ffmpeg.err"
 LOG_MAX="${RESTREAM_LOG_MAX:-1048576}"
 BACKOFF_MAX="${RESTREAM_BACKOFF_MAX:-30}"
 
 mkdir -p -- "$DIR" 2>/dev/null || true
+rm -f -- "$RAWERR" 2>/dev/null || true
 
 enabled=0
 url=""
 key=""
 ffpid=""
+ff_key=""
 ff_since=0
 last_error=""
 last_error_at=0
@@ -40,8 +43,37 @@ write_state() {
     mv -f -- "$tmp" "$STATE" 2>/dev/null || rm -f -- "$tmp"
 }
 
+# Replaces every literal occurrence of the stream key with REDACTED; the key
+# must never reach the log or state. ENVIRON avoids awk -v escape handling.
+redact_stream() {
+    if [ -n "${redact_key:-}" ]; then
+        KEY="$redact_key" awk 'BEGIN { key = ENVIRON["KEY"] } {
+            out = ""
+            s = $0
+            while ((i = index(s, key)) > 0) {
+                out = out substr(s, 1, i - 1) "REDACTED"
+                s = substr(s, i + length(key))
+            }
+            print out s
+        }'
+    else
+        cat
+    fi
+}
+
 last_line() {
-    tail -n 1 -- "$LOG" 2>/dev/null | tr -d '\r' | cut -c1-300
+    local line
+    redact_key="${ff_key:-}"
+    line=$(tail -n 1 -- "$RAWERR" 2>/dev/null | tr -d '\r' | redact_stream | cut -c1-400)
+    printf '%s' "$line"
+}
+
+# Moves the current ffmpeg stderr into the log, with the key removed.
+flush_errors() {
+    [ -s "$RAWERR" ] || return 0
+    redact_key="${ff_key:-}"
+    tail -c 65536 -- "$RAWERR" 2>/dev/null | redact_stream >> "$LOG"
+    : > "$RAWERR"
 }
 
 read_config() {
@@ -79,7 +111,9 @@ stop_ffmpeg() {
         fi
     fi
     wait "$ffpid" 2>/dev/null || true
+    flush_errors
     ffpid=""
+    ff_key=""
 }
 
 # Sleeps while rewriting the state, so a long backoff never makes /admin show
@@ -104,6 +138,8 @@ start_ffmpeg() {
         size=$(stat -c %s -- "$LOG" 2>/dev/null || echo 0)
         [ "$size" -gt "$LOG_MAX" ] && : > "$LOG"
     fi
+    (umask 077; : > "$RAWERR") 2>/dev/null
+    chmod 600 "$RAWERR" 2>/dev/null
 
     local args=()
     args=(-hide_banner -loglevel warning -nostdin)
@@ -113,8 +149,9 @@ start_ffmpeg() {
     args+=(-i "$SOURCE" -c copy -f flv "$out")
 
     log "connecting to ${url%/}"
-    ffmpeg "${args[@]}" >> "$LOG" 2>&1 &
+    ffmpeg "${args[@]}" > /dev/null 2> "$RAWERR" &
     ffpid=$!
+    ff_key="$key"
     ff_since=$now
     last_error=""
     last_error_at=0
@@ -172,7 +209,9 @@ while :; do
         wait "$ffpid" 2>/dev/null || true
         ran=$(( $(date +%s) - ff_since ))
         line=$(last_line)
+        flush_errors
         ffpid=""
+        ff_key=""
         last_error=""
         last_error_at=0
         case "$line" in
