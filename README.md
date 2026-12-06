@@ -74,6 +74,39 @@ make admin-init  # create site-config.php and local write access
 make help   # list targets
 ```
 
+## Publishing the stream
+
+Production ingest is RTMP only: `rtmp://stream.retroscene.org/<app>`, stream key `<stream-key>`. nginx-rtmp does not transcode, so publish H.264 + AAC and keep a **1-second keyframe interval**. The server cuts 1-second HLS segments on keyframes, and a 2-second GOP silently doubles the viewer latency.
+
+### OBS Studio
+
+- **Settings → Stream:** Service `Custom`, Server `rtmp://stream.retroscene.org/<app>`, Stream key `<stream-key>`.
+- **Settings → Output → Output Mode Advanced → Streaming:** encoder `x264`, Rate Control `CBR`, Bitrate about `6000 Kbps`, Keyframe Interval `1`, CPU Usage Preset `veryfast` (or `faster`), Profile `high`, Tune `zerolatency`, Max B-frames `0`.
+- **Settings → Video:** 1920×1080 at 30 or 60 fps.
+- **Settings → Advanced:** leave Stream Delay off; it adds latency before the protocol and the server cannot remove it.
+- Audio: AAC, 48 kHz, 128–160 Kbps.
+
+### ffmpeg
+
+```bash
+ffmpeg -re -i input.mp4 \
+  -c:v libx264 -preset veryfast -tune zerolatency \
+  -profile:v high -pix_fmt yuv420p \
+  -b:v 6M -maxrate 6M -bufsize 6M \
+  -g 30 -keyint_min 30 -sc_threshold 0 -bf 0 \
+  -c:a aac -b:a 128k -ar 48000 -ac 2 \
+  -f flv rtmp://stream.retroscene.org/<app>/<stream-key>
+```
+
+`-g` and `-keyint_min` must equal the frame rate (30 for 30 fps, 60 for 60 fps) so every second starts with a keyframe. To loop a clip, add `-stream_loop -1` before `-i`. The Docker stack in this repository has no RTMP ingest; publish to production or run your own nginx-rtmp locally.
+
+Verify the produced playlist while publishing:
+
+```bash
+curl -s https://stream.retroscene.org/hls/main.m3u8 | head
+# #EXT-X-TARGETDURATION:1 and six segments of about 1.000 s
+```
+
 ## Local test stream
 
 - The `stream` service loops `media/mf11.mp4` (`ffmpeg -stream_loop -1 -re`) and re-encodes it to H.264/AAC.
@@ -124,7 +157,7 @@ While the stream is live, `/` mirrors the open voting of the events site. The `V
 
 ## Restream
 
-The live feed can be restreamed to Twitch (or any RTMP target) without transcoding. A systemd-supervised shell loop (`deploy/production/stream-restream.sh`) pulls `rtmp://127.0.0.1/<app>/<stream-key>` and pushes it with `-c copy`; nginx-rtmp allows that local playback with `allow play 127.0.0.1;` while keeping `deny play all;` for everyone else.
+The live feed can be restreamed to Twitch (or any RTMP target) without transcoding. A systemd-supervised shell loop (`deploy/production/stream-restream.sh`) pulls the local `rtmp://127.0.0.1/<app>/<stream-key>` feed and pushes it with `-c copy`; nginx-rtmp allows that local playback with `allow play 127.0.0.1;` while keeping `deny play all;` for everyone else. The real source URL is set in `/etc/default/stream-restream` (root, 0600) and is not stored in the repository.
 
 - Config and state live in `var/restream/` above the docroot: `config` holds the toggle, the RTMP URL and the stream key (written by `/admin`, mode 0600), `state` is read by `/admin`, and `restream.log` is capped at 1 MB by the supervisor. ffmpeg stderr is buffered in a 0600 file and written to the log/state only after the stream key is replaced with `REDACTED`.
 - `/admin` → Restream: toggle, URL (default `rtmp://live.twitch.tv/app`), stream key with mask/Show/Copy, status, uptime, last error and a log tail. Both the owner and the operator may use it. Saving restarts a running push; enabling with an empty key is refused.

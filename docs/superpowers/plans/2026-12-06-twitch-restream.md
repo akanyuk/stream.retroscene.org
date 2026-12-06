@@ -4,7 +4,7 @@
 
 **Goal:** Restream the live RTMP feed to Twitch (or any RTMP target) with an admin toggle and status, at passthrough cost.
 
-**Architecture:** A systemd-supervised shell loop (`stream-restream.sh`) runs as `www-data`, reads `var/restream/config`, pulls `rtmp://127.0.0.1/<app>/<stream-key>`, pushes `-c copy -f flv` to the configured RTMP URL, and writes `var/restream/state` for `/admin`. nginx-rtmp allows playback from loopback only.
+**Architecture:** A systemd-supervised shell loop (`stream-restream.sh`) runs as `www-data`, reads `var/restream/config`, pulls the local `rtmp://127.0.0.1/<app>/<stream-key>` feed (configured in `/etc/default/stream-restream`, not in the repository), pushes `-c copy -f flv` to the configured RTMP URL, and writes `var/restream/state` for `/admin`. nginx-rtmp allows playback from loopback only.
 
 **Tech Stack:** PHP 8.5, bash, ffmpeg 7.1, nginx-rtmp, systemd.
 

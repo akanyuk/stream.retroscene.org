@@ -30,6 +30,10 @@
   var gameOpen = false;
   var livePending = false;
   var streamState = { online: false, known: false, checking: false };
+  // How often an open page checks whether the live playlist appeared.
+  var LIVE_CHECK_INTERVAL = 5000;
+  // Set for a live HLS source until the first seek to its live edge.
+  var liveSeekPending = false;
 
   links.forEach(function (link) {
     byFile[link.getAttribute('data-file')] = link;
@@ -274,7 +278,53 @@
     window.bootstrap.Offcanvas.getOrCreateInstance(panel).hide();
   }
 
+  // VHS starts a live playlist three target durations behind its end, but a
+  // cold autoplay can land at the oldest segment instead. Pull the first live
+  // playback to the current live edge once per source load; recordings and
+  // later manual seeks are left alone.
+  function liveTechUsesVhs() {
+    try {
+      var tech = video.tech && video.tech(true);
+      return !!(tech && tech.vhs);
+    } catch (error) {
+      return false;
+    }
+  }
+
+  function seekLiveEdge() {
+    if (!liveSeekPending) {
+      return;
+    }
+    if (document.body.getAttribute('data-viewing') === 'recording') {
+      liveSeekPending = false;
+      return;
+    }
+    // Native HLS (Safari) already starts near the live edge; only VHS needs
+    // the explicit seek.
+    if (!liveTechUsesVhs()) {
+      return;
+    }
+    var seekable = video.seekable();
+    if (!seekable || !seekable.length) {
+      return;
+    }
+    var target = seekable.end(seekable.length - 1);
+    if (!isFinite(target) || target <= 0) {
+      return;
+    }
+    liveSeekPending = false;
+    var current = video.currentTime();
+    if (!isFinite(current) || Math.abs(current - target) < 0.5) {
+      return;
+    }
+    video.currentTime(target);
+  }
+
+  video.on('loadedmetadata', seekLiveEdge);
+  video.on('canplay', seekLiveEdge);
+
   function startPlayback(source) {
+    liveSeekPending = !!(source && source.type === 'application/x-mpegURL');
     video.pause();
     video.src(source);
     video.load();
@@ -399,8 +449,10 @@
     setViewingState(false);
     setNav(false);
     setTitle(false);
+    // The server rendered the live source; seek it to the edge on first play.
+    liveSeekPending = true;
   }
 
   checkStream();
-  window.setInterval(checkStream, 15000);
+  window.setInterval(checkStream, LIVE_CHECK_INTERVAL);
 })();

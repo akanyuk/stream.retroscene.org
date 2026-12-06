@@ -8,12 +8,15 @@ Type=simple
 User=www-data
 Group=www-data
 Environment=RESTREAM_DIR=/data/stream.retroscene.org/var/restream
-Environment=RESTREAM_SOURCE=rtmp://127.0.0.1/<app>/<stream-key>
 Environment=RESTREAM_LOG_MAX=1048576
 Environment=RESTREAM_BACKOFF_MAX=30
+# RESTREAM_SOURCE is set here on production, for example:
+#   RESTREAM_SOURCE=rtmp://127.0.0.1/<app>/<stream-key>
+EnvironmentFile=-/etc/default/stream-restream
 ExecStart=/usr/local/bin/stream-restream.sh
 Restart=always
 RestartSec=5
+RestartPreventExitStatus=1
 KillMode=control-group
 TimeoutStopSec=30
 

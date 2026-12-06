@@ -5,11 +5,13 @@
 # key, one per line), pulls the live source with ffmpeg, pushes it with
 # -c copy (no transcoding) and writes var/restream/state for /admin.
 #
+# The local ingest URL is not stored in the repository: production sets
+# RESTREAM_SOURCE in /etc/default/stream-restream (see the systemd unit).
 # The stream key never reaches the log: log lines carry the base URL only.
 set -u
 
 DIR="${RESTREAM_DIR:-/data/stream.retroscene.org/var/restream}"
-SOURCE="${RESTREAM_SOURCE:-rtmp://127.0.0.1/<app>/<stream-key>}"
+SOURCE="${RESTREAM_SOURCE:-}"
 CONFIG="$DIR/config"
 STATE="$DIR/state"
 LOG="$DIR/restream.log"
@@ -35,6 +37,11 @@ trap 'stop_requested=1' TERM INT
 log() {
     printf '%s %s\n' "$(date '+%F %T')" "$*"
 }
+
+if [ -z "$SOURCE" ]; then
+    log "RESTREAM_SOURCE is not set; define it in /etc/default/stream-restream"
+    exit 1
+fi
 
 # Fixed line order so the PHP side needs no JSON parser.
 write_state() {
