@@ -97,10 +97,14 @@ body {
   border-bottom-color: rgba(255, 255, 255, .25);
 }
 
-/* The offcanvas trigger keeps the pointer over it after a click; do not leave
-   a permanent underline. Keyboard focus stays visible through the color. */
+/* Offcanvas triggers keep the pointer over them after a click and Bootstrap
+   returns focus to them when the panel closes; do not leave a permanent
+   underline unless the item is the active page. Keyboard focus stays visible
+   through the color. */
 .nav-masthead #nav-voting:hover,
-.nav-masthead #nav-voting:focus {
+.nav-masthead #nav-voting:focus,
+.nav-masthead #nav-recordings:hover:not(.active),
+.nav-masthead #nav-recordings:focus:not(.active) {
   color: #fff;
   border-bottom-color: transparent;
 }
