@@ -83,6 +83,21 @@ services:
     depends_on:
       - nginx
     restart: unless-stopped
+  # Optional local parity for the Twitch restream. The local nginx has no RTMP
+  # module, so the source is the HLS playlist; production pulls local RTMP.
+  restream:
+    profiles: ["restream"]
+    build:
+      context: ./docker/restream
+    environment:
+      - RESTREAM_DIR=/opt/www/var/restream
+      - RESTREAM_SOURCE=http://nginx/hls/main.m3u8
+    volumes:
+      - ${WWW_ROOT}:/opt/www
+      - ./deploy/production/stream-restream.sh:/usr/local/bin/stream-restream.sh:ro
+    depends_on:
+      - nginx
+    restart: unless-stopped
 
 volumes:
   hls-data:
