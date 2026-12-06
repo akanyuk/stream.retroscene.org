@@ -16,8 +16,10 @@ services:
     environment:
       # Local events.retroscene.org runs on host port 80; a container cannot
       # reach it as http://localhost (that is this container). The browser
-      # still uses chatEventsUrl=http://localhost for SSO/CORS.
+      # still uses chatEventsUrl=http://localhost for SSO/CORS. Both
+      # server-to-server calls (live voting and operator access) use it.
       VOTING_EVENTS_URL: http://host.docker.internal
+      OPERATOR_EVENTS_URL: http://host.docker.internal
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
