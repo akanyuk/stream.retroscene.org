@@ -11,7 +11,7 @@ $const = array(
         'chatEnabled' => false,
         'gameTitle' => 'ZEPPELIN RUN',
         'gameDayTimezone' => 'Europe/Moscow',
-        'votingEventAlias' => '',
+        'eventAlias' => '',
         'votingEnabled' => true,
 );
 
@@ -25,7 +25,7 @@ if (is_file($configFile)) {
         if (!is_array($siteConfig)) {
                 $siteConfig = array();
         }
-        foreach (array('titlePrefix', 'header', 'icon', 'iconLink', 'chatEventsUrl', 'gameTitle', 'gameDayTimezone', 'votingEventAlias') as $key) {
+        foreach (array('titlePrefix', 'header', 'icon', 'iconLink', 'chatEventsUrl', 'gameTitle', 'gameDayTimezone') as $key) {
                 if (isset($siteConfig[$key]) && is_string($siteConfig[$key])) {
                         $const[$key] = $siteConfig[$key];
                 }
@@ -38,9 +38,15 @@ if (is_file($configFile)) {
         if ($const['iconLink'] === '' && isset($siteConfig['eventsUrl']) && is_string($siteConfig['eventsUrl'])) {
                 $const['iconLink'] = $siteConfig['eventsUrl'];
         }
-        // The alias is used verbatim in events API calls; keep it short
-        // and free of stray whitespace from hand-edited configs.
-        $const['votingEventAlias'] = substr(trim($const['votingEventAlias']), 0, 32);
+        // `eventAlias` is the current key; an older config may still carry
+        // `votingEventAlias`. The alias is used verbatim in events API calls,
+        // so keep it free of stray whitespace from hand-edited configs.
+        $alias = array_key_exists('eventAlias', $siteConfig)
+                ? $siteConfig['eventAlias']
+                : (isset($siteConfig['votingEventAlias']) ? $siteConfig['votingEventAlias'] : '');
+        if (is_string($alias)) {
+                $const['eventAlias'] = substr(trim($alias), 0, 32);
+        }
         if (isset($siteConfig['chatEnabled'])) {
                 $const['chatEnabled'] = (bool) $siteConfig['chatEnabled'];
         }
@@ -53,7 +59,7 @@ $const['chatEnabled'] = !empty($const['chatEnabled']) && !empty($siteConfig['cha
 // Live voting needs a valid alias and an enabled chat; the config switch can
 // additionally kill it. Validate the trimmed alias the same value exposes.
 $votingConfig = $siteConfig;
-$votingConfig['votingEventAlias'] = $const['votingEventAlias'];
+$votingConfig['eventAlias'] = $const['eventAlias'];
 $const['votingEnabled'] = votingEffectiveEnabled($votingConfig, $const);
 
 return $const;

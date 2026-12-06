@@ -145,8 +145,8 @@ if (!is_string($eventsBase) || $eventsBase === '') {
     $eventsBase = isset($const['chatEventsUrl']) ? (string) $const['chatEventsUrl'] : '';
 }
 $eventsUrl = votingEventsUrl($eventsBase);
-$alias = isset($const['votingEventAlias']) && is_string($const['votingEventAlias'])
-    ? $const['votingEventAlias']
+$alias = isset($const['eventAlias']) && is_string($const['eventAlias'])
+    ? $const['eventAlias']
     : '';
 
 $action = isset($_GET['action']) && is_string($_GET['action']) ? $_GET['action'] : '';
