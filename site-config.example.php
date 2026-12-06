@@ -14,16 +14,15 @@ return array(
         'gameTitle' => 'ZEPPELIN RUN',
         // Timezone for the daily game board reset (any PHP timezone identifier).
         'gameDayTimezone' => 'Europe/Moscow',
-        // events live voting: event alias and a stream-side kill switch.
-        'votingEventAlias' => '',
+        // The events event this stream serves: live voting and operator access
+        // both use this alias. Empty disables both.
+        'eventAlias' => '',
         'votingEnabled' => true,
         'chatEnabled' => false,
         'chatSsoSecret' => '',
         // events base URL used by the chat SSO and the browser identity calls.
         // Local development: 'http://localhost' (events on port 80).
         'chatEventsUrl' => 'https://events.retroscene.org',
-        // Partial admin role: Recordings, Chat and Game, with read-only Branding.
-        // The owner sets the password and enables the role in /admin → Settings.
-        'operatorEnabled' => false,
-        'operatorPassword' => '',
+        // No operator password: any events user who manages `eventAlias`
+        // becomes an operator after signing in to the chat.
 );

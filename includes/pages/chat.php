@@ -14,14 +14,18 @@ $const = include __DIR__.'/../const.php';
 require __DIR__.'/../chat_token.php';
 require __DIR__.'/../chat_store.php';
 require __DIR__.'/../chat_http.php';
+require __DIR__.'/../operator_http.php';
 
 const CHAT_COOKIE = 'stream_chat';
 const CHAT_COOKIE_TTL = 86400;
 const CHAT_MAX_BODY = 65536;
 const CHAT_MAX_TEXT = 256;
 const CHAT_MAX_NAME = 200;
+const CHAT_OPERATOR_TTL = 300;
+const CHAT_OPERATOR_REFRESH = 60;
 
-$siteConfig = @include dirname(__DIR__, 2).'/site-config.php';
+$configFile = getenv('STREAM_CONFIG') ?: dirname(__DIR__, 2).'/site-config.php';
+$siteConfig = is_file($configFile) ? @include $configFile : array();
 $ssoSecret = is_array($siteConfig) && isset($siteConfig['chatSsoSecret'])
         ? (string) $siteConfig['chatSsoSecret']
         : '';
@@ -132,16 +136,81 @@ function chatSessionFromCookie(string $secret, int $now): ?array {
         if ($value === '') {
                 return null;
         }
-        $session = chatCookieDecode($value, $secret, $now);
-        if ($session === null || !isset($session['uid'], $session['name'])) {
+        $sessionValue = chatCookieDecode($value, $secret, $now);
+        if ($sessionValue === null || !isset($sessionValue['uid'], $sessionValue['name'])) {
                 return null;
         }
-        $uid = (int) $session['uid'];
-        $name = (string) $session['name'];
+        $uid = (int) $sessionValue['uid'];
+        $name = (string) $sessionValue['name'];
         if ($uid <= 0 || $name === '') {
                 return null;
         }
-        return array('uid' => $uid, 'name' => $name);
+        $session = array('uid' => $uid, 'name' => $name, 'exp' => (int) $sessionValue['exp']);
+        // Operator claims are optional; chatOperatorActive validates them.
+        if (isset($sessionValue['op'])) {
+                $session['op'] = $sessionValue['op'];
+        }
+        if (isset($sessionValue['op_alias'])) {
+                $session['op_alias'] = $sessionValue['op_alias'];
+        }
+        if (isset($sessionValue['op_exp'])) {
+                $session['op_exp'] = $sessionValue['op_exp'];
+        }
+        return $session;
+}
+
+/**
+ * The configured event alias, trimmed, or an empty string when it is unusable.
+ */
+function chatEventAlias(array $const): string {
+        $alias = isset($const['eventAlias']) && is_string($const['eventAlias']) ? trim($const['eventAlias']) : '';
+        return preg_match('/^[a-z0-9_-]{1,32}$/D', $alias) === 1 ? $alias : '';
+}
+
+/**
+ * Asks events whether $uid manages the configured event.
+ *
+ * Returns null when the alias is missing or the check cannot be made; callers
+ * treat anything but true as "not an operator".
+ */
+function chatOperatorCheck(array $const, string $secret, int $uid, int $now): ?bool {
+        $alias = chatEventAlias($const);
+        if ($alias === '') {
+                return null;
+        }
+        // Server-to-server calls may need another host than the browser-facing
+        // URL (Docker: the browser uses localhost, PHP-FPM cannot).
+        $base = getenv('OPERATOR_EVENTS_URL');
+        if (!is_string($base) || $base === '') {
+                $base = isset($const['chatEventsUrl']) ? (string) $const['chatEventsUrl'] : '';
+        }
+        return operatorCheckAccess($base, $secret, $alias, $uid, $now);
+}
+
+/**
+ * Builds the signed chat cookie claims, including the operator grant.
+ */
+function chatSessionClaims(int $uid, string $name, int $expires, bool $operator, string $alias, int $now): array {
+        $claims = array('uid' => $uid, 'name' => $name, 'exp' => $expires);
+        if ($operator && $alias !== '') {
+                $claims['op'] = 1;
+                $claims['op_alias'] = $alias;
+                $claims['op_exp'] = $now + CHAT_OPERATOR_TTL;
+        }
+        return $claims;
+}
+
+/**
+ * Sends the signed chat session cookie.
+ */
+function chatSessionCookie(array $claims, string $secret, int $expires): void {
+        setcookie(CHAT_COOKIE, chatCookieEncode($claims, $secret), array(
+                'expires' => $expires,
+                'path' => '/',
+                'secure' => chatRequestScheme($_SERVER) === 'https',
+                'httponly' => true,
+                'samesite' => 'Lax',
+        ));
 }
 
 /**
@@ -204,7 +273,9 @@ case 'history':
                 }
                 return strcasecmp($a['name'], $b['name']);
         });
-        chatRespond(200, chatHistoryPayload($data, $afterId, $online));
+        $alias = chatEventAlias($const);
+        $operator = $session !== null && chatOperatorActive($session, $alias, $now);
+        chatRespond(200, chatHistoryPayload($data, $afterId, $online, $operator));
         break;
 
 case 'auth':
@@ -233,15 +304,13 @@ case 'auth':
                 chatRespond(400, array('error' => 'Invalid token'));
         }
         $expires = $now + CHAT_COOKIE_TTL;
-        $cookie = chatCookieEncode(array('uid' => $uid, 'name' => $name, 'exp' => $expires), $ssoSecret);
-        setcookie(CHAT_COOKIE, $cookie, array(
-                'expires' => $expires,
-                'path' => '/',
-                'secure' => chatRequestScheme($_SERVER) === 'https',
-                'httponly' => true,
-                'samesite' => 'Lax',
+        $alias = chatEventAlias($const);
+        $operator = $alias !== '' && chatOperatorCheck($const, $ssoSecret, $uid, $now) === true;
+        chatSessionCookie(chatSessionClaims($uid, $name, $expires, $operator, $alias, $now), $ssoSecret, $expires);
+        chatRespond(200, array(
+                'user' => array('id' => $uid, 'name' => $name),
+                'operator' => $operator,
         ));
-        chatRespond(200, array('user' => array('id' => $uid, 'name' => $name)));
         break;
 
 case 'presence':
@@ -253,6 +322,18 @@ case 'presence':
         }
         if (!chatStorePresenceTouch($dir, (int) $session['uid'], (string) $session['name'], $now)) {
                 chatRespond(503, array('error' => 'Chat storage is unavailable'));
+        }
+        // Refresh the operator grant near its expiry; a failed check drops it.
+        $alias = chatEventAlias($const);
+        if ($alias !== '' && chatOperatorActive($session, $alias, $now)
+                && (int) $session['op_exp'] - $now <= CHAT_OPERATOR_REFRESH) {
+                $operator = chatOperatorCheck($const, $ssoSecret, (int) $session['uid'], $now) === true;
+                $expires = (int) $session['exp'];
+                chatSessionCookie(
+                        chatSessionClaims((int) $session['uid'], (string) $session['name'], $expires, $operator, $alias, $now),
+                        $ssoSecret,
+                        $expires
+                );
         }
         http_response_code(204);
         exit;

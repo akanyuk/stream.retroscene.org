@@ -87,6 +87,8 @@ $online = [
 $withOnline = chatHistoryPayload($store, 5, $online);
 assert_same('history payload carries the online list', $online, $withOnline['online']);
 assert_same('history payload defaults online to an empty list', [], chatHistoryPayload($store, 5)['online']);
+assert_same('history payload is not operator by default', false, $withOnline['operator']);
+assert_same('history payload carries the operator flag', true, chatHistoryPayload($store, 5, [], true)['operator']);
 
 echo "# assertions: $assertions, failures: $failures\n";
 exit($failures === 0 ? 0 : 1);

@@ -46,10 +46,16 @@ assert_same('votes', [1 => 7], votingVotesPayload(['voted'=>['1'=>7]]));
 
 $const = ['chatEnabled'=>true];
 assert_same('enabled', true, votingEffectiveEnabled(
+    ['votingEnabled'=>true,'eventAlias'=>'dh2027winter'], $const));
+assert_same('legacy alias key still works', true, votingEffectiveEnabled(
     ['votingEnabled'=>true,'votingEventAlias'=>'dh2027winter'], $const));
+assert_same('eventAlias wins over the legacy key', true, votingEffectiveEnabled(
+    ['votingEnabled'=>true,'votingEventAlias'=>'old','eventAlias'=>'new'], $const));
+assert_same('disabled by an empty eventAlias', false, votingEffectiveEnabled(
+    ['votingEnabled'=>true,'eventAlias'=>''], $const));
 assert_same('disabled by toggle', false, votingEffectiveEnabled(
     ['votingEnabled'=>false,'votingEventAlias'=>'dh2027winter'], $const));
-assert_same('disabled by alias', false, votingEffectiveEnabled(
+assert_same('disabled by legacy alias', false, votingEffectiveEnabled(
     ['votingEnabled'=>true,'votingEventAlias'=>''], $const));
 assert_same('enabled by default', true, votingEffectiveEnabled(
     ['votingEventAlias'=>'demo'], $const));

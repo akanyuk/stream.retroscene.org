@@ -76,6 +76,26 @@ function chatJwtVerify(string $token, string $secret, string $issuer, string $au
 }
 
 /**
+ * Whether $session carries a live operator grant for $alias at $now.
+ *
+ * `op` selects the operator mode, `op_alias` binds the grant to the event that
+ * was checked, and `op_exp` bounds its life. A missing, malformed or expired
+ * claim is never an operator.
+ */
+function chatOperatorActive(array $session, string $alias, int $now): bool {
+    if (empty($session['op']) || !isset($session['op_alias']) || !is_string($session['op_alias'])) {
+        return false;
+    }
+    if (!isset($session['op_exp']) || !is_int($session['op_exp'])) {
+        return false;
+    }
+    if ($session['op_alias'] !== $alias) {
+        return false;
+    }
+    return $session['op_exp'] > $now;
+}
+
+/**
  * Encodes chat session $claims into a signed cookie value.
  */
 function chatCookieEncode(array $claims, string $secret): string {

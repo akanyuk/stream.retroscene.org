@@ -49,7 +49,7 @@ function chatIsSameOrigin(array $server): bool {
  * through unchanged and lets clients detect a clear. `online` is the already
  * prepared presence list (name, me, since, last_post).
  */
-function chatHistoryPayload(array $store, int $afterId, array $online = array()): array {
+function chatHistoryPayload(array $store, int $afterId, array $online = array(), bool $operator = false): array {
     $messages = array();
     $deleted = array();
     foreach (($store['messages'] ?? array()) as $message) {
@@ -66,5 +66,6 @@ function chatHistoryPayload(array $store, int $afterId, array $online = array())
         'messages' => $messages,
         'deleted' => $deleted,
         'online' => array_values($online),
+        'operator' => $operator,
     );
 }

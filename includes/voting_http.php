@@ -209,7 +209,11 @@ function votingEffectiveEnabled(array $siteConfig, array $const): bool {
     if (array_key_exists('votingEnabled', $siteConfig) && $siteConfig['votingEnabled'] === false) {
         return false;
     }
-    $alias = $siteConfig['votingEventAlias'] ?? '';
+    // `eventAlias` is the current key; `votingEventAlias` is read only when
+    // the new key is absent, so an explicitly empty alias disables voting.
+    $alias = array_key_exists('eventAlias', $siteConfig)
+        ? $siteConfig['eventAlias']
+        : ($siteConfig['votingEventAlias'] ?? '');
     if (!is_string($alias) || !preg_match('/^[a-z0-9_-]{1,32}$/D', $alias)) {
         return false;
     }
