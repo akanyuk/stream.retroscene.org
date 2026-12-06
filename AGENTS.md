@@ -24,7 +24,7 @@ Browser
        │     │    ├─ chat: fetch /api/chat?action=history every 3 s
        │     │    └─ voting: fetch /api/voting every 5 s (popup, nav, offcanvas)
        │     ├─ /recordings ── 301 ──> / or /?file=<name>
-       │     ├─ /admin ──> includes/pages/admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat, game and voting moderation
+       │     ├─ /admin ──> includes/pages/admin.php ── session auth, site-config.php, delete ../rec/*.mp4, chat, game, voting and restream moderation
        │     ├─ /api/chat ──> includes/pages/chat.php ──> includes/chat_token.php + includes/chat_store.php ──> ../var/chat/
        │     ├─ /api/game ──> includes/pages/game_api.php ──> includes/game_http.php + game_token.php + game_store.php ──> ../var/game/
        │     └─ /api/voting ──> includes/pages/voting.php ──> includes/voting_http.php + voting_store.php ──> ../var/voting/
@@ -36,6 +36,7 @@ Browser
 events.retroscene.org ── /sso + /api/sso/identity (HS256 JWT) ──> /assets/js/chat.js ──> /api/chat?action=auth
 stream (ffmpeg) ── loops media/mf11.mp4 ── writes HLS ──> hls-data volume
 recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/test-*.mp4
+restream (systemd, ffmpeg -c copy) ── rtmp://127.0.0.1/<app>/<stream-key> ──> Twitch/RTMP; config in var/restream/
 /api/stats ── 127.0.0.1:9966 (hls-view-counter) ──> live viewer count
              └─ fallback: stream_vsid cookie + var/viewers.json
 
@@ -46,7 +47,7 @@ recorder (ffmpeg) ── reads /hls/main.m3u8 ── hourly (-t) ──> rec/tes
 - `rec/` sits at the repository root, one level above `public_html/`. nginx serves it at `/rec/` with a location-level `root /opt/www`; `includes/pages/live.php` scans `dirname(__DIR__, 2).'/rec'`.
 - `includes/pages/live.php` is the single page: it scans `rec/`, validates `$_GET['file']` against that list, renders the player (live HLS or `/rec/<file>`), the chat panel, and the recordings offcanvas, then includes the shared header/footer. The nav `Live`/`Recordings` links are client-side: `/assets/js/live.js` swaps the video source, `document.title` and the `?file=` URL without a reload, and opens the offcanvas through Bootstrap.
 - `includes/pages/recordings.php` is now only a redirect controller: `/recordings` and `/recordings?file=<name>` become 301 to `/` and `/?file=<name>`.
-- `includes/pages/admin.php` is the admin controller behind `/admin` (the router accepts `/admin` and `/admin/`; direct link only, no nav entry). It authenticates against the owner password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), renders its sections (Branding, Recordings, Chat, Game; Settings only for the owner) as client-side tabs on one page with no content loading, requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `icon`, `iconLink`), and deletes finalized `rec/*.mp4` files individually or all at once. The optional operator role signs in with the same form using `operatorPassword` when `operatorEnabled` is set; it gets full Recordings, Chat and Game moderation, a read-only Branding view, and no Settings tab or owner-only actions (`save`, `chat_toggle`, `operator_toggle`, `operator_password`), which answer `403`. Operator sessions are revalidated on every request against `operatorEnabled` and the current password, so disabling the role or changing the password logs the operator out. The owner manages both in Settings: the chat toggle, the operator toggle, and the operator password (the current one can be revealed and copied). `header` may contain HTML and is rendered raw (admin-controlled, max 1000 characters); `titlePrefix` stays plain text. `icon` is an optional image URL or root-relative path, shown 32 px high and proportional before the header; `iconLink` is its optional http(s) target. When `icon` is empty but `iconLink` is set, the events favicon of that origin is used. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
+- `includes/pages/admin.php` is the admin controller behind `/admin` (the router accepts `/admin` and `/admin/`; direct link only, no nav entry). It authenticates against the owner password in `site-config.php`, keeps a PHP session (`stream_admin_sid`, 1-hour idle timeout), renders its sections (Branding, Recordings, Chat, Game, Voting, Restream; Settings only for the owner) as client-side tabs on one page with no content loading, requires POST + a CSRF token for every change, edits branding (`titlePrefix`, `header`, `icon`, `iconLink`), and deletes finalized `rec/*.mp4` files individually or all at once. The optional operator role signs in with the same form using `operatorPassword` when `operatorEnabled` is set; it gets full Recordings, Chat, Game, Voting and Restream access, a read-only Branding view, and no Settings tab or owner-only actions (`save`, `chat_toggle`, `operator_toggle`, `operator_password`), which answer `403`. Operator sessions are revalidated on every request against `operatorEnabled` and the current password, so disabling the role or changing the password logs the operator out. The owner manages both in Settings: the chat toggle, the operator toggle, and the operator password (the current one can be revealed and copied). `header` may contain HTML and is rendered raw (admin-controlled, max 1000 characters); `titlePrefix` stays plain text. `icon` is an optional image URL or root-relative path, shown 32 px high and proportional before the header; `iconLink` is its optional http(s) target. When `icon` is empty but `iconLink` is set, the events favicon of that origin is used. `/admin.php` is also directly reachable; it returns `503` until `site-config.php` exists with a non-empty password.
 - `includes/pages/chat.php` is the chat JSON API (`history`, `auth`, `post`), and `public_html/assets/js/chat.js` is the live-page client. Both are described in “Chat” below.
 - `includes/chat_token.php` verifies the events JWT and encodes/decodes the signed `stream_chat` cookie; token signing exists only for tests and fixtures. `includes/chat_store.php` owns the JSONL store in `var/chat/`. Neither file is a public endpoint.
 - `includes/header.php` outputs the doctype, local CSS/JS, full-width header/nav (including the offcanvas trigger), and opens `<main>`. It requires `$const`, `$pageTitle`, and `$activePage`; `$viewingRecording` marks the Recordings nav item when the page was loaded with `?file=`. On `max-width: 991.98px` the nav collapses to inline-SVG Bootstrap Icons (`bi-broadcast`, `bi-collection-play`) pinned right, `[hls]` is hidden, and `<html class="has-chat">` marks the chat-enabled fixed viewport shell.
@@ -150,6 +151,17 @@ Config keys (from `site-config.php` through `const.php`):
 - Admin is the Voting tab of `/admin`, available to the owner and the operator: `voting_toggle` writes `votingEnabled`, and the alias is shown read-only (the owner edits it in Branding). The tab warns when chat SSO is not configured. The toggle is intentionally not an owner-only action, so the operator can stop voting without getting Branding or Settings access.
 - Tests are `tests/voting_http_test.php`, `tests/voting_store_test.php`, `tests/voting_markup_test.sh`, `tests/voting_ui_test.sh` and `tests/voting_api_test.sh`; the UI suite needs `chromium`. `voting_http_test.php` covers the `current` validation (accepted, missing, malformed, outside `works`), `voting_markup_test.sh` the popup/offcanvas/toast markup, `voting_ui_test.sh` the current-only popup, initial load, dismissal and reopen, optimistic vote failure, placement and the 360 px breakpoint, and `voting_api_test.sh` the cached `state.current` and vote forwarding. All boot throwaway `php -S` servers with `STREAM_CONFIG` pointing at a temporary config, so no local stand or database is needed.
 
+### Restream
+
+The live feed can be restreamed to Twitch or any RTMP target with no transcoding. A systemd unit (`stream-restream`, source `deploy/production/stream-restream.sh`) runs as `www-data`, pulls `rtmp://127.0.0.1/<app>/<stream-key>` (nginx-rtmp allows only that loopback playback) and pushes `-c copy -f flv` to the configured URL. It is independent of PHP-FPM and Docker.
+
+- `var/restream/config` is the fixed-line config written only by `/admin` (atomic, 0600): enabled, RTMP URL (default `rtmp://live.twitch.tv/app`), stream key. The supervisor reads it, appends the key to the URL and never logs it (the ffmpeg command line is still visible in `ps`). `var/restream/state` (state, pid, since, last_error_at, last_error) and `restream.log` (capped at 1 MB) are written by the supervisor; `/admin` reads them on page load (no polling).
+- The push exists only while the stream is live: the loop waits for the publisher, reconnects on failure with a 2→5→10→30 s backoff and never auto-disables. Changing the URL/key restarts a running push. Enabling with an empty key is refused; every write needs the admin session and CSRF.
+- `includes/restream.php` owns defaults, validation, atomic save and state parsing (missing or unreadable files fall back to defaults; state older than 15 s is shown as stale/not running).
+- `/admin` → Restream is available to the owner and the operator: toggle, URL, masked key with Show/Copy, status, uptime, last error, log tail and a Refresh link. Nothing is shown on the public page.
+- Local parity: `make restream-up` runs the same script in the optional compose profile with source `http://nginx/hls/main.m3u8`; the local nginx has no RTMP module.
+- Tests: `tests/restream_config_test.php` (validation, atomic 0600 write, state parsing) and `tests/restream_supervisor_test.sh` (HLS fixture → local `ffmpeg -listen 1` RTMP sink; disabled stays idle, enabled pushes, disabling stops, the key is not logged, an unreachable target keeps retrying); `tests/admin_role_test.sh` covers the tab and permissions.
+
 ## Key Directories
 
 | Path | Purpose |
@@ -176,10 +188,11 @@ Config keys (from `site-config.php` through `const.php`):
 | `includes/voting_http.php` | Request signing, events payload validation, effective enable flag |
 | `includes/voting_store.php` | Per-alias public state cache: TTL, stale grace, `voting.lock` |
 | `public_html/assets/js/voting.js` | Voting client: popup, nav item, offcanvas list, polling, votes |
+| `includes/restream.php` | Restream settings (`var/restream/config`), validation and state parsing |
 | `rec/` | Recording media above the docroot, served at `/rec/`; gitignored except `.gitkeep` |
-| `var/` | Fallback viewer-counter state (`viewers.json`), chat state (`var/chat/`), game boards (`var/game/`) and the voting cache (`var/voting/`) above the docroot; gitignored |
+| `var/` | Fallback viewer-counter state (`viewers.json`), chat state (`var/chat/`), game boards (`var/game/`), the voting cache (`var/voting/`) and restream config/state (`var/restream/`) above the docroot; gitignored |
 | `site-config.php` | Untracked admin passwords, operator role and branding overrides (copy of `site-config.example.php`) |
-| `deploy/production/` | Production systemd units and the `hls-view-counter` IP+UA patch |
+| `deploy/production/` | Production systemd units (`stream-recorder`, `stream-restream`, `hls-view-counter`), their scripts and the `hls-view-counter` IP+UA patch |
 | `media/` | Committed source media; `mf11.mp4` feeds the local test stream |
 | `docker/php/` | PHP 8.5-FPM image |
 | `docker/nginx/` | nginx image and `config/nginx.conf` |
@@ -354,6 +367,9 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `includes/voting_http.php` | Voting request signing, events payload validation, enable flag |
 | `includes/voting_store.php` | Per-alias public state cache, stale grace, fetch lock |
 | `public_html/assets/js/voting.js` | Voting client: popup, nav item, offcanvas, polling, votes |
+| `includes/restream.php` | Restream defaults, validation, atomic config save and state parsing |
+| `deploy/production/stream-restream.sh` | Restream supervisor: waits for the live RTMP, pushes `-c copy` with backoff, writes state/log |
+| `deploy/production/stream-restream.service` | Production systemd unit for the restream |
 | `tests/chat_token_test.php` | TAP-style tests for token and cookie helpers |
 | `tests/chat_store_test.php` | TAP-style tests for the JSONL store and rate limit |
 | `tests/chat_presence_test.php` | TAP-style tests for presence TTL, cap, coalescing and repair |
@@ -368,10 +384,12 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `tests/voting_markup_test.sh` | Voting markup and config on enabled/disabled pages |
 | `tests/voting_ui_test.sh` | Headless popup, pill/card, offcanvas suspension and announcement priority |
 | `tests/voting_api_test.sh` | `/api/voting` cache, origin, auth, vote forwarding and disabled mode |
+| `tests/restream_config_test.php` | TAP-style tests for restream validation, atomic 0600 save and state parsing |
+| `tests/restream_supervisor_test.sh` | Supervisor smoke: HLS fixture → local RTMP sink, disable, retry and key secrecy |
 | `deploy/production/hls-view-counter.service` | Production systemd unit for the HLS view counter |
 | `deploy/production/hls-view-counter-ip-ua.patch` | Patch switching the counter key from IP to IP + User-Agent |
 | `includes/const.php` | Branding defaults, `hlsUrl`, `chatEventsUrl`, `gameTitle`, `gameDayTimezone`, `votingEventAlias`; merges overrides and computes `chatEnabled` and the effective `votingEnabled` from `site-config.php` |
-| `includes/pages/admin.php` | Admin UI: login, branding, recording deletion, chat, game and voting moderation, owner-only Settings (chat and operator toggles, operator password) |
+| `includes/pages/admin.php` | Admin UI: login, branding, recording deletion, chat, game, voting and restream management, owner-only Settings (chat and operator toggles, operator password) |
 | `includes/format.php` | Shared `formatName()` recording-name formatter |
 | `site-config.example.php` | Template for the untracked root config (password, branding, `icon`/`iconLink`, game title/timezone, voting alias and kill switch, chat toggle and secret, operator toggle and password) |
 | `public_html/assets/vendor/` | Bootstrap 5.3.9, video.js 8.24.2 |
@@ -383,6 +401,7 @@ curl -s http://127.0.0.1/hls/main.m3u8
 | `docker/recorder/Dockerfile` | Alpine image with ffmpeg and the local cut script |
 | `docker/recorder/entrypoint.sh` | Hourly HLS recording loop and finalization |
 | `docker/recorder/record-cut.sh` | Local-only CLI used by `make record-cut` |
+| `docker/restream/Dockerfile` | Alpine image for the optional local restream sidecar (script bind-mounted) |
 | `docker/nginx/config/nginx.conf` | Docroot, front-controller fallback, `/rec/`, `/hls/` |
 | `docker/php/Dockerfile` | PHP 8.5-FPM image and `allow_url_fopen` setting |
 | `docker-compose.yml` | nginx (`${STREAM_PORT:-80}:80`), PHP, stream, and recorder services; bind mounts; `hls-data` volume |

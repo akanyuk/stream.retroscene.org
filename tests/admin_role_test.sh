@@ -145,6 +145,12 @@ STATUS="$(post "$OPERATOR" restream_save --data-urlencode 'restreamEnabled=1' --
 expect_status "$STATUS" 303 'operator may enable restream'
 expect_status "$(head -n 1 "$TMP/restream/config")" 1 'config records the enabled flag'
 
+mkdir -p "$TMP/restream"
+printf 'running\n4242\n%s\n%s\nffmpeg: connection lost\n' "$(date +%s)" "$(date +%s)" > "$TMP/restream/state"
+RESTREAM_BODY="$(dashboard "$OPERATOR")"
+expect_contains "$RESTREAM_BODY" 'Restreaming' 'admin shows the running restream state'
+expect_contains "$RESTREAM_BODY" 'ffmpeg: connection lost' 'admin shows the last restream error'
+
 STATUS="$(post "$OPERATOR" save --data-urlencode 'titlePrefix=x' --data-urlencode 'header=x' --data-urlencode 'gameTitle=x')"
 expect_status "$STATUS" 403 'operator still cannot save branding'
 
