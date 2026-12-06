@@ -675,7 +675,9 @@
    * moderation UI that will be added later.
    */
   function applyOperator(value) {
-    state.operator = value === true;
+    var next = value === true;
+    var changed = state.operator !== next;
+    state.operator = next;
     var root = document.documentElement;
     if (state.operator) {
       root.setAttribute('data-operator', '1');
@@ -692,7 +694,9 @@
       window.streamChat = {};
     }
     window.streamChat.operator = state.operator;
-    refreshModeration();
+    if (changed) {
+      refreshModeration();
+    }
   }
 
   function showComposer() {
