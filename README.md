@@ -187,7 +187,7 @@ Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<n
 
 ## Notes
 
-- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in `logs/access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
+- Production uses `hls-view-counter` (Go, `deploy/production/hls-view-counter.service`) on `127.0.0.1:9966`; with `deploy/production/hls-view-counter-ip-ua.patch` it counts unique IP + User-Agent pairs from HLS segment requests in the nginx vhost access log `/data/retroscene/logs/stream-access.log`. If it is not running, `includes/pages/stats.php` falls back to live-page polls with a `stream_vsid` cookie in `var/viewers.json` (60-second window).
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
 - The Twitch restream is a separate systemd unit `stream-restream`; it stays off until enabled in `/admin` → Restream. It pulls the local RTMP feed, so nginx-rtmp must keep `allow play 127.0.0.1;`.

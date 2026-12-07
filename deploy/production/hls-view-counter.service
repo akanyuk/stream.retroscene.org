@@ -7,7 +7,7 @@ Wants=nginx.service
 Type=simple
 User=www-data
 Group=www-data
-ExecStart=/usr/local/bin/hls-view-counter -logfile /data/retroscene/stream.retroscene.org/logs/access.log -export.http 127.0.0.1:9966 -interval 2s -export.stdout=false
+ExecStart=/usr/local/bin/hls-view-counter -logfile /data/retroscene/logs/stream-access.log -export.http 127.0.0.1:9966 -interval 2s -export.stdout=false
 Restart=always
 RestartSec=5
 NoNewPrivileges=true
