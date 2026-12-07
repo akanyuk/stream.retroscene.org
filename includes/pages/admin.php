@@ -674,10 +674,15 @@ if ($requestMethod === 'POST') {
         }
 
         if ($action === 'restream_save') {
+                $current = restreamLoad();
+                $postedKey = isset($_POST['restreamKey']) && is_string($_POST['restreamKey'])
+                        ? trim($_POST['restreamKey'])
+                        : '';
+                $keyReplaced = $postedKey !== '';
                 $candidate = array(
                         'enabled' => !empty($_POST['restreamEnabled']),
                         'url' => isset($_POST['restreamUrl']) && is_string($_POST['restreamUrl']) ? $_POST['restreamUrl'] : '',
-                        'key' => isset($_POST['restreamKey']) && is_string($_POST['restreamKey']) ? $_POST['restreamKey'] : '',
+                        'key' => $keyReplaced ? $postedKey : (string) $current['key'],
                 );
                 $errors = restreamValidate($candidate);
                 if ($errors) {
@@ -688,7 +693,22 @@ if ($requestMethod === 'POST') {
                         adminFlash('danger', 'Cannot write restream settings. Check the permissions of var/restream.');
                         adminRedirect();
                 }
-                adminFlash('success', !empty($candidate['enabled']) ? 'Restream enabled.' : 'Restream disabled.');
+                adminFlash('success', $keyReplaced ? 'Restream settings saved. Stream key replaced.' : 'Restream settings saved.');
+                adminRedirect();
+        }
+
+        if ($action === 'restream_reset') {
+                $current = restreamLoad();
+                $candidate = array(
+                        'enabled' => false,
+                        'url' => (string) $current['url'],
+                        'key' => '',
+                );
+                if (!restreamSave($candidate)) {
+                        adminFlash('danger', 'Cannot write restream settings. Check the permissions of var/restream.');
+                        adminRedirect();
+                }
+                adminFlash('success', 'Stream key cleared and restream disabled.');
                 adminRedirect();
         }
 
@@ -827,17 +847,27 @@ $votingEnabled = array_key_exists('votingEnabled', $config) ? (bool) $config['vo
 $votingAlias = adminEventAlias($config);
 
 $restream = restreamLoad();
+$restreamKeyMask = restreamMask((string) $restream['key']);
 $restreamState = restreamStatus();
 $restreamLog = adminTail(restreamDir() . '/restream.log');
+$restreamLabelState = $restreamState['state'];
+if (empty($restream['enabled'])) {
+        if ($restreamLabelState === 'running') {
+                $restreamLabelState = 'stopping';
+        } elseif ($restreamLabelState !== 'stale' && $restreamLabelState !== 'unknown') {
+                $restreamLabelState = 'off';
+        }
+}
 $restreamLabels = array(
         'running' => 'Restreaming',
+        'stopping' => 'Disabled (stopping)',
         'waiting' => 'Waiting for stream',
         'error' => 'Error — retrying',
         'off' => 'Disabled',
         'stale' => 'Not running (service stopped or not installed)',
         'unknown' => 'Not running (no state yet)',
 );
-$restreamLabel = isset($restreamLabels[$restreamState['state']]) ? $restreamLabels[$restreamState['state']] : 'Unknown';
+$restreamLabel = isset($restreamLabels[$restreamLabelState]) ? $restreamLabels[$restreamLabelState] : 'Unknown';
 
 $gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
 $gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
@@ -1067,7 +1097,7 @@ adminPageStart('Stream admin');
                 <p class="mb-0 text-danger">Last error at <?php echo adminEsc(date('Y-m-d H:i:s', $restreamState['last_error_at']))?>: <?php echo adminEsc($restreamState['last_error'])?></p>
 <?php endif; ?>
                 <p class="form-text mb-0">The status is read when this page loads. The restream follows the live stream and reconnects on its own.</p>
-                <a class="btn btn-sm btn-outline-light mt-3" href="/admin#restream">Refresh</a>
+                <button class="btn btn-sm btn-outline-light mt-3" type="button" id="restream-refresh">Refresh</button>
         </div>
         <form method="post" action="/admin" class="admin-card">
                 <input type="hidden" name="action" value="restream_save">
@@ -1083,56 +1113,31 @@ adminPageStart('Stream admin');
                 </div>
                 <div class="mb-3">
                         <label class="form-label" for="restreamKey">Stream key</label>
-                        <div class="d-flex flex-wrap gap-2">
-                                <input class="form-control" type="password" id="restreamKey" name="restreamKey" maxlength="255" autocomplete="off" value="<?php echo adminEsc($restream['key'])?>">
-                                <button class="btn btn-sm btn-outline-light" type="button" id="restream-key-show">Show</button>
-                                <button class="btn btn-sm btn-outline-light" type="button" id="restream-key-copy">Copy</button>
-                        </div>
-                        <div class="form-text">Stored in <code>var/restream/config</code> (0600). Saving restarts a running push with the new settings.</div>
+                        <div class="form-text mb-2">Current key: <code><?php echo adminEsc($restreamKeyMask)?></code></div>
+                        <input class="form-control" type="password" id="restreamKey" name="restreamKey" maxlength="255" autocomplete="off" value="">
+                        <div class="form-text">Leave blank to keep the current key; enter a new key to replace it. The full key is never displayed. Stored in <code>var/restream/config</code> (0600). Saving restarts a running push with the new settings.</div>
                 </div>
                 <button class="btn btn-primary" type="submit">Save</button>
         </form>
+<?php if ($restream['key'] !== '' || $restream['enabled']): ?>
+        <form method="post" action="/admin" class="admin-card mt-3" onsubmit="return confirm('Clear the saved stream key and disable restream? The key cannot be recovered.');">
+                <input type="hidden" name="action" value="restream_reset">
+                <input type="hidden" name="csrf" value="<?php echo adminEsc($csrf)?>">
+                <p class="form-text mb-2">Removes the saved key and turns restream off. The RTMP URL is kept.</p>
+                <button class="btn btn-sm btn-danger" type="submit">Clear key &amp; disable restream</button>
+        </form>
+<?php endif; ?>
         <h3 class="h6 mt-4 mb-2">Log</h3>
         <pre class="small mb-0"><?php echo adminEsc(implode("\n", $restreamLog), ENT_QUOTES | ENT_SUBSTITUTE)?></pre>
 <script>
 (function () {
-        var input = document.getElementById('restreamKey');
-        if (!input) {
+        var refresh = document.getElementById('restream-refresh');
+        if (!refresh) {
                 return;
         }
-        var show = document.getElementById('restream-key-show');
-        var copy = document.getElementById('restream-key-copy');
-        if (show) {
-                show.addEventListener('click', function () {
-                        var masked = input.getAttribute('type') === 'password';
-                        input.setAttribute('type', masked ? 'text' : 'password');
-                        show.textContent = masked ? 'Hide' : 'Show';
-                });
-        }
-        if (copy) {
-                copy.addEventListener('click', function () {
-                        function done() {
-                                copy.textContent = 'Copied';
-                                setTimeout(function () { copy.textContent = 'Copy'; }, 1200);
-                        }
-                        function fallback() {
-                                var masked = input.getAttribute('type') === 'password';
-                                input.setAttribute('type', 'text');
-                                input.focus();
-                                input.select();
-                                try {
-                                        document.execCommand('copy');
-                                        done();
-                                } catch (error) {}
-                                input.setAttribute('type', masked ? 'password' : 'text');
-                        }
-                        if (navigator.clipboard && navigator.clipboard.writeText) {
-                                navigator.clipboard.writeText(input.value).then(done, fallback);
-                        } else {
-                                fallback();
-                        }
-                });
-        }
+        refresh.addEventListener('click', function () {
+                window.location.reload();
+        });
 })();
 </script>
 </section>

@@ -59,6 +59,15 @@ assert_same('default url is Twitch', 'rtmp://live.twitch.tv/app', $defaults['url
 assert_same('default is disabled', false, $defaults['enabled']);
 assert_same('default key is empty', '', $defaults['key']);
 
+assert_same('mask hides an empty key', 'Not set', restreamMask(''));
+assert_same('mask hides a two-character key', '••••', restreamMask('ab'));
+assert_same('mask keeps the last two of a three-character key', '…bc', restreamMask('abc'));
+assert_same('mask keeps the last two of an eight-character key', '…gh', restreamMask('abcdefgh'));
+assert_same('mask keeps the last four of a nine-character key', '…fghi', restreamMask('abcdefghi'));
+assert_same('mask keeps the last four of a twelve-character key', '…ijkl', restreamMask('abcdefghijkl'));
+assert_same('mask keeps the first five and last four of a long key', 'abcde…jklm', restreamMask('abcdefghijklm'));
+assert_same('mask never equals the full key', true, restreamMask('abcdefghijklm') !== 'abcdefghijklm');
+
 assert_same('valid default config has no errors', array(), restreamValidate($defaults));
 assert_contains('http scheme is rejected', 'RTMP URL must start with rtmp:// or rtmps:// and include a host.',
     restreamValidate(array('enabled' => false, 'url' => 'http://example.org/app', 'key' => '')));
@@ -70,6 +79,10 @@ assert_contains('enabling without a key is refused', 'Set a stream key first.',
     restreamValidate(array('enabled' => true, 'url' => 'rtmp://live.twitch.tv/app', 'key' => '')));
 assert_contains('space in key is refused', 'The stream key may be at most 255 characters with no spaces or control characters.',
     restreamValidate(array('enabled' => true, 'url' => 'rtmp://live.twitch.tv/app', 'key' => 'live bad')));
+assert_contains('masked key is refused', 'Enter the full stream key, not the masked value.',
+    restreamValidate(array('enabled' => false, 'url' => 'rtmp://live.twitch.tv/app', 'key' => 'live_…abcd')));
+assert_contains('non-ASCII key is refused', 'The stream key may contain only printable ASCII characters.',
+    restreamValidate(array('enabled' => false, 'url' => 'rtmp://live.twitch.tv/app', 'key' => "live_\xC3\xA9")));
 assert_same('rtmps url is accepted', array(),
     restreamValidate(array('enabled' => true, 'url' => 'rtmps://live-api-s.twitch.tv:443/rtmp', 'key' => 'live_ok')));
 

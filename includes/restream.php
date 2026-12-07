@@ -42,6 +42,27 @@ function restreamDefaults(): array {
 }
 
 /**
+ * Returns the short, non-reversible identifier shown in /admin. The full key
+ * must never be rendered in HTML.
+ */
+function restreamMask(string $key): string {
+    $length = strlen($key);
+    if ($length === 0) {
+        return 'Not set';
+    }
+    if ($length <= 2) {
+        return '••••';
+    }
+    if ($length <= 8) {
+        return '…' . substr($key, -2);
+    }
+    if ($length <= 12) {
+        return '…' . substr($key, -4);
+    }
+    return substr($key, 0, 5) . '…' . substr($key, -4);
+}
+
+/**
  * Reads the fixed-line config file, falling back per line to the defaults.
  */
 function restreamLoad(): array {
@@ -91,6 +112,10 @@ function restreamValidate(array $config): array {
 
     if ($key !== '' && (strlen($key) > 255 || preg_match('/[\x00-\x20\x7f]/', $key))) {
         $errors[] = 'The stream key may be at most 255 characters with no spaces or control characters.';
+    } elseif ($key !== '' && (strpos($key, '…') !== false || strpos($key, '•') !== false)) {
+        $errors[] = 'Enter the full stream key, not the masked value.';
+    } elseif ($key !== '' && preg_match('/[^\x21-\x7E]/', $key)) {
+        $errors[] = 'The stream key may contain only printable ASCII characters.';
     }
     if ($enabled && $key === '') {
         $errors[] = 'Set a stream key first.';

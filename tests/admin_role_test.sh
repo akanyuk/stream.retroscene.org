@@ -190,8 +190,56 @@ expect_status "$STATUS" 303 'operator may use recording actions'
 STATUS="$(post "$OPJAR" voting_toggle)"
 expect_status "$STATUS" 303 'operator may toggle live voting'
 
+RESTREAM_CONFIG="$TMP/restream/config"
 STATUS="$(post "$OPJAR" restream_save --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live' --data-urlencode 'restreamKey=live_test')"
 expect_status "$STATUS" 303 'operator may save restream settings'
+[ "$(sed -n 3p "$RESTREAM_CONFIG")" = 'live_test' ] && ok 'the saved key is written' || fail 'the saved key was not written'
+
+OP_BODY="$(dashboard "$OPJAR")"
+expect_contains "$OP_BODY" '…test' 'operator sees only the masked key'
+expect_missing "$OP_BODY" 'live_test' 'operator HTML has no full key'
+expect_missing "$OP_BODY" 'id="restream-key-show"' 'the Show button is gone'
+expect_missing "$OP_BODY" 'id="restream-key-copy"' 'the Copy button is gone'
+expect_contains "$OP_BODY" 'id="restream-refresh"' 'the Restream Refresh button exists'
+expect_contains "$OP_BODY" 'window.location.reload()' 'Refresh reloads the page'
+expect_missing "$OP_BODY" 'href="/admin#restream"' 'the old same-hash Refresh link is gone'
+expect_contains "$OP_BODY" 'value="restream_reset"' 'the reset action is visible while a key exists'
+
+# An empty key field keeps the saved key.
+STATUS="$(post "$OPJAR" restream_save --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live2')"
+expect_status "$STATUS" 303 'operator may save the URL without a key'
+[ "$(sed -n 2p "$RESTREAM_CONFIG")" = 'rtmp://127.0.0.1/live2' ] && ok 'the URL was updated' || fail 'the URL was not updated'
+[ "$(sed -n 3p "$RESTREAM_CONFIG")" = 'live_test' ] && ok 'an empty key keeps the saved key' || fail 'an empty key cleared the saved key'
+
+# A new key replaces the saved one.
+STATUS="$(post "$OPJAR" restream_save --data-urlencode 'restreamUrl=rtmp://127.0.0.1/live2' --data-urlencode 'restreamKey=live_newkey')"
+expect_status "$STATUS" 303 'operator may replace the stream key'
+[ "$(sed -n 3p "$RESTREAM_CONFIG")" = 'live_newkey' ] && ok 'the new key replaced the saved key' || fail 'the new key was not saved'
+OP_BODY="$(dashboard "$OPJAR")"
+expect_contains "$OP_BODY" '…wkey' 'the replacement key is identified by its mask'
+expect_missing "$OP_BODY" 'live_newkey' 'the replacement key is not rendered in full'
+
+# The owner sees the same mask and no full key.
+OWNER_BODY="$(dashboard "$OWNER")"
+expect_contains "$OWNER_BODY" '…wkey' 'owner sees only the masked key'
+expect_missing "$OWNER_BODY" 'live_newkey' 'owner HTML has no full key'
+expect_missing "$OWNER_BODY" 'id="restream-key-show"' 'owner has no Show button'
+expect_missing "$OWNER_BODY" 'id="restream-key-copy"' 'owner has no Copy button'
+
+# Reset clears the key and disables restream, keeping the URL.
+STATUS="$(post "$OPJAR" restream_reset)"
+expect_status "$STATUS" 303 'operator may clear the key and disable restream'
+[ "$(sed -n 1p "$RESTREAM_CONFIG")" = '0' ] && ok 'reset disables restream' || fail 'reset did not disable restream'
+[ "$(sed -n 2p "$RESTREAM_CONFIG")" = 'rtmp://127.0.0.1/live2' ] && ok 'reset keeps the RTMP URL' || fail 'reset changed the RTMP URL'
+[ "$(sed -n 3p "$RESTREAM_CONFIG")" = '' ] && ok 'reset clears the key' || fail 'reset left the key saved'
+OP_BODY="$(dashboard "$OPJAR")"
+expect_contains "$OP_BODY" 'Not set' 'the cleared key is shown as not set'
+expect_missing "$OP_BODY" 'value="restream_reset"' 'the reset button is hidden when nothing remains'
+
+# Disabled config wins over a momentarily running state.
+printf 'running\n123\n%s\n0\n\n' "$(date +%s)" >"$TMP/restream/state"
+OP_BODY="$(dashboard "$OPJAR")"
+expect_contains "$OP_BODY" 'Disabled (stopping)' 'a disabling config shows Disabled (stopping)'
 
 for ACTION in chat_toggle save_settings chat_clear; do
         STATUS="$(post "$OPJAR" "$ACTION")"
