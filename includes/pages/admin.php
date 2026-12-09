@@ -5,6 +5,8 @@ if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
 define('RECORDINGS_FUNCTIONS', true);
 require __DIR__.'/../format.php';
 require __DIR__.'/../restream.php';
+require __DIR__.'/../rtmp_stats.php';
+require __DIR__.'/../viewer_count.php';
 require __DIR__.'/../chat_token.php';
 
 const ADMIN_SESSION = 'stream_admin_sid';
@@ -87,7 +89,7 @@ function adminPageStart($title) {
 <?php
 }
 
-function adminPageEnd($defaultTab = 'branding') {
+function adminPageEnd($defaultTab = 'stream') {
         ?>
 </div>
 <script>
@@ -97,7 +99,7 @@ function adminPageEnd($defaultTab = 'branding') {
         if (!tabs.length || !panels.length) {
                 return;
         }
-        var tabKey = 'streamAdminTab';
+        var tabKey = 'streamAdminTab2';
         var current = '';
 
         function activate(name, updateHash) {
@@ -462,6 +464,26 @@ function adminFormatSize($bytes) {
                 return sprintf('%d %s', $bytes, $units[$unit]);
         }
         return sprintf('%.1f %s', $value, $units[$unit]);
+}
+
+function adminFormatDuration($seconds) {
+        $seconds = max(0, (int) $seconds);
+        $days = intdiv($seconds, 86400);
+        $hours = intdiv($seconds % 86400, 3600);
+        $minutes = intdiv($seconds % 3600, 60);
+        $rest = $seconds % 60;
+        if ($days > 0) {
+                return sprintf('%dd %02d:%02d:%02d', $days, $hours, $minutes, $rest);
+        }
+        return sprintf('%02d:%02d:%02d', $hours, $minutes, $rest);
+}
+
+function adminFormatBitrate($bits) {
+        $bits = max(0, (int) $bits);
+        if ($bits >= 1000000) {
+                return sprintf('%.1f Mbit/s', $bits / 1000000);
+        }
+        return sprintf('%d kbit/s', (int) round($bits / 1000));
 }
 
 require __DIR__.'/../chat_store.php';
@@ -869,6 +891,18 @@ $restreamLabels = array(
 );
 $restreamLabel = isset($restreamLabels[$restreamLabelState]) ? $restreamLabels[$restreamLabelState] : 'Unknown';
 
+$rtmpStats = rtmpStatLoad();
+$rtmpStreams = array();
+if ($rtmpStats['ok']) {
+        foreach ($rtmpStats['stats']['streams'] as $stream) {
+                if (!empty($stream['publishing'])) {
+                        $rtmpStreams[] = $stream;
+                }
+        }
+}
+$rtmpLive = count($rtmpStreams) > 0;
+$viewerStats = viewerCount();
+
 $gameTodayKey = gameDayKey(time(), $const['gameDayTimezone']);
 $gameToday = gameStoreRead(gameStoreDir(), 'today', time(), $const['gameDayTimezone']);
 $gameAlltime = gameStoreRead(gameStoreDir(), 'alltime', time(), $const['gameDayTimezone']);
@@ -891,11 +925,12 @@ adminPageStart('Stream admin');
 </div>
 <?php adminRenderFlash($flash); ?>
 <div class="admin-tabs" role="tablist" aria-label="Admin sections">
-        <button type="button" class="admin-tab active" id="admin-tab-branding" data-admin-tab="branding" role="tab" aria-controls="admin-panel-branding" aria-selected="true">Branding</button>
-        <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
+        <button type="button" class="admin-tab active" id="admin-tab-stream" data-admin-tab="stream" role="tab" aria-controls="admin-panel-stream" aria-selected="true">Stream</button>
         <button type="button" class="admin-tab" id="admin-tab-restream" data-admin-tab="restream" role="tab" aria-controls="admin-panel-restream" aria-selected="false">Restream</button>
+        <button type="button" class="admin-tab" id="admin-tab-recordings" data-admin-tab="recordings" role="tab" aria-controls="admin-panel-recordings" aria-selected="false">Recordings</button>
         <button type="button" class="admin-tab" id="admin-tab-voting" data-admin-tab="voting" role="tab" aria-controls="admin-panel-voting" aria-selected="false">Voting</button>
         <button type="button" class="admin-tab" id="admin-tab-game" data-admin-tab="game" role="tab" aria-controls="admin-panel-game" aria-selected="false">Game</button>
+        <button type="button" class="admin-tab" id="admin-tab-branding" data-admin-tab="branding" role="tab" aria-controls="admin-panel-branding" aria-selected="false">Branding</button>
 <?php if ($isOwner): ?>
         <button type="button" class="admin-tab" id="admin-tab-settings" data-admin-tab="settings" role="tab" aria-controls="admin-panel-settings" aria-selected="false">Settings</button>
 <?php endif; ?>
@@ -977,6 +1012,99 @@ adminPageStart('Stream admin');
                 </tbody>
         </table>
 <?php endif; ?>
+</section>
+<section id="admin-panel-stream" class="admin-panel" data-admin-panel="stream" role="tabpanel" aria-labelledby="admin-tab-stream" hidden>
+        <h2 class="h5 mb-3">Stream</h2>
+<?php if (!$rtmpStats['ok']): ?>
+        <div class="admin-card mb-3">
+<?php if ($rtmpStats['error'] === 'disabled'): ?>
+                <p class="mb-0">Stream statistics are disabled in this environment.</p>
+                <p class="form-text mb-0">Set <code>RTMP_STAT_URL</code> to a reachable <code>rtmp_stat</code> endpoint to enable this tab.</p>
+<?php elseif ($rtmpStats['error'] === 'invalid'): ?>
+                <p class="mb-0">Unexpected stats response<span class="text-white-50"> (<?php echo adminEsc($rtmpStats['reason'])?>)</span>.</p>
+                <p class="form-text mb-0">The XML is read from <code><?php echo adminEsc(rtmpStatUrl())?></code> when this page loads.</p>
+<?php else: ?>
+                <p class="mb-0">Stats endpoint unavailable<span class="text-white-50"> (<?php echo adminEsc($rtmpStats['reason'])?>)</span>.</p>
+                <p class="form-text mb-0">The XML is read from <code><?php echo adminEsc(rtmpStatUrl())?></code> when this page loads.</p>
+<?php endif; ?>
+                <button class="btn btn-sm btn-outline-light mt-3" type="button" id="stream-refresh">Refresh</button>
+        </div>
+<?php else: ?>
+        <div class="admin-card mb-3">
+                <p class="mb-0">Stream is <strong><?php echo $rtmpLive ? 'Live' : 'Offline'?></strong>.</p>
+<?php if ($rtmpStats['stats']['server_uptime'] > 0 || $rtmpStats['stats']['version'] !== ''): ?>
+                <p class="mb-0 text-white-50">
+<?php if ($rtmpStats['stats']['server_uptime'] > 0): ?>RTMP server up for <?php echo adminEsc(adminFormatDuration($rtmpStats['stats']['server_uptime']))?><?php endif; ?>
+<?php if ($rtmpStats['stats']['version'] !== ''): ?><?php echo $rtmpStats['stats']['server_uptime'] > 0 ? ', ' : ''?>nginx-rtmp <?php echo adminEsc($rtmpStats['stats']['version'])?><?php endif; ?>
+                </p>
+<?php endif; ?>
+                <p class="form-text mb-0">The snapshot is read when this page loads and shows only active publishers.</p>
+                <p class="form-text mb-0">The table lists RTMP clients only (publisher, restream or recorder).</p>
+                <button class="btn btn-sm btn-outline-light mt-3" type="button" id="stream-refresh">Refresh</button>
+        </div>
+<?php endif; ?>
+        <div class="admin-card mb-3">
+                <p class="mb-0">HLS viewers: <strong><?php echo (int) $viewerStats['count']?></strong>.</p>
+                <p class="form-text mb-0"><?php echo $viewerStats['source'] === 'backend' ? 'Live count from hls-view-counter.' : 'Live count from the page-ping fallback (60-second window); open the live page to register a viewer.'?></p>
+        </div>
+<?php if ($rtmpStats['ok']): ?>
+<?php if (!$rtmpLive): ?>
+        <p>No publisher connected.</p>
+<?php endif; ?>
+<?php foreach ($rtmpStreams as $stream): ?>
+        <div class="admin-card mb-3">
+                <p class="small text-white-50 mb-3">
+                        Publishing for <?php echo adminEsc(adminFormatDuration($stream['uptime']))?>
+                        · <?php echo adminEsc(adminFormatBitrate($stream['bw_in']))?> in, <?php echo adminEsc(adminFormatBitrate($stream['bw_out']))?> out
+                        · <?php echo (int) $stream['nclients']?> client(s)
+                        · <?php echo adminEsc(adminFormatSize($stream['bytes_in']))?> received, <?php echo adminEsc(adminFormatSize($stream['bytes_out']))?> sent
+                </p>
+<?php if (empty($stream['clients'])): ?>
+                <p class="mb-0">No clients connected.</p>
+<?php else: ?>
+                <div class="table-responsive">
+                <table class="table table-dark table-sm align-middle mb-0">
+                        <thead>
+                                <tr>
+                                        <th scope="col">Role</th>
+                                        <th scope="col">Address</th>
+                                        <th scope="col">Flash version</th>
+                                        <th scope="col" class="text-end">Time</th>
+                                        <th scope="col" class="text-end">Dropped</th>
+                                        <th scope="col" class="text-end" title="Audio timestamp minus video timestamp, milliseconds; 0 means in sync">A-V (ms)</th>
+                                </tr>
+                        </thead>
+                        <tbody>
+<?php foreach ($stream['clients'] as $client): ?>
+<?php $isPlaying = $client['role'] !== 'publishing'; ?>
+<?php $clientLabel = rtmpStatClientLabel($client); ?>
+                                <tr>
+                                        <td><span class="badge <?php echo $isPlaying ? 'text-bg-success' : 'text-bg-secondary'?>"><?php echo adminEsc($clientLabel)?></span></td>
+                                        <td><code><?php echo adminEsc($client['address'] !== '' ? $client['address'] : '—')?></code></td>
+                                        <td><?php echo adminEsc($client['flashver'] !== '' ? $client['flashver'] : '—')?></td>
+                                        <td class="text-end"><?php echo adminEsc(adminFormatDuration($client['uptime']))?></td>
+                                        <td class="text-end"><?php echo (int) $client['dropped']?></td>
+                                        <td class="text-end"><?php echo (int) $client['avsync']?></td>
+                                </tr>
+<?php endforeach;?>
+                        </tbody>
+                </table>
+                </div>
+<?php endif; ?>
+        </div>
+<?php endforeach;?>
+<?php endif; ?>
+<script>
+(function () {
+        var refresh = document.getElementById('stream-refresh');
+        if (!refresh) {
+                return;
+        }
+        refresh.addEventListener('click', function () {
+                window.location.reload();
+        });
+})();
+</script>
 </section>
 <section id="admin-panel-game" class="admin-panel" data-admin-panel="game" role="tabpanel" aria-labelledby="admin-tab-game" hidden>
         <h2 class="h5 mb-3">Game</h2>

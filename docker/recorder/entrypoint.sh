@@ -25,9 +25,11 @@ trap cleanup TERM INT
 while true; do
         rm -f "$OUT"
 
-        # Record the live HLS stream without re-encoding; -t rotates automatically.
+        # Record the live RTMP stream without re-encoding; -t rotates automatically.
+        # The flashver label lets /admin -> Stream name this RTMP subscriber.
         ffmpeg -hide_banner -loglevel warning -nostdin \
-                -re -i http://nginx/hls/main.m3u8 \
+                -rtmp_flashver recorder \
+                -i rtmp://rtmp/live-123/main \
                 -t "$INTERVAL" \
                 -c copy -avoid_negative_ts make_zero -movflags +faststart \
                 -y "$OUT" &

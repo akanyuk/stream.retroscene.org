@@ -20,10 +20,19 @@ services:
       # server-to-server calls (live voting and operator access) use it.
       VOTING_EVENTS_URL: http://host.docker.internal
       OPERATOR_EVENTS_URL: http://host.docker.internal
+      # The local nginx-rtmp sidecar exposes the stat XML on the compose
+      # network only; the main nginx image has no RTMP module.
+      RTMP_STAT_URL: http://rtmp:8099/stat
     extra_hosts:
       - "host.docker.internal:host-gateway"
     volumes:
       - ${WWW_ROOT}:/opt/www
+  rtmp:
+    build:
+      context: ./docker/rtmp
+    volumes:
+      - hls-data:/hls
+    restart: unless-stopped
   stream:
     build:
       context: ./docker/stream
@@ -60,19 +69,12 @@ services:
       - -ac
       - '2'
       - -f
-      - hls
-      - -hls_time
-      - '2'
-      - -hls_list_size
-      - '6'
-      - -hls_flags
-      - delete_segments+independent_segments
-      - -hls_segment_filename
-      - /hls/segment_%05d.ts
-      - /hls/main.m3u8
+      - flv
+      - rtmp://rtmp/live-123/main
     volumes:
       - ${WWW_ROOT}/media:/media:ro
-      - hls-data:/hls
+    depends_on:
+      - rtmp
     restart: unless-stopped
   recorder:
     build:
@@ -83,22 +85,22 @@ services:
       - ${WWW_ROOT}/rec:/rec
       - /etc/localtime:/etc/localtime:ro
     depends_on:
-      - nginx
+      - rtmp
     restart: unless-stopped
-  # Optional local parity for the Twitch restream. The local nginx has no RTMP
-  # module, so the source is the HLS playlist; production pulls local RTMP.
+  # Optional local parity for the Twitch restream. It pulls the local RTMP
+  # sidecar, like production.
   restream:
     profiles: ["restream"]
     build:
       context: ./docker/restream
     environment:
       - RESTREAM_DIR=/opt/www/var/restream
-      - RESTREAM_SOURCE=http://nginx/hls/main.m3u8
+      - RESTREAM_SOURCE=rtmp://rtmp/live-123/main
     volumes:
       - ${WWW_ROOT}:/opt/www
       - ./deploy/production/stream-restream.sh:/usr/local/bin/stream-restream.sh:ro
     depends_on:
-      - nginx
+      - rtmp
     restart: unless-stopped
 
 volumes:

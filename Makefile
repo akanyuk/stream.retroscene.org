@@ -20,7 +20,7 @@ record-cut: ## Force-save the current fragment and start a new one (local only)
 stream-stop: ## Stop the local stream and recorder, then delete HLS files (offline test)
 	docker compose stop stream
 	docker compose stop recorder
-	docker compose run --rm --no-deps --entrypoint sh stream -c 'rm -f /hls/main.m3u8 /hls/segment_*.ts'
+	docker compose exec -T rtmp sh -c 'rm -f /hls/main.m3u8 /hls/main-*.ts /hls/segment_*.ts'
 	@echo "Stream stopped; HLS files removed. Open http://localhost:8082/"
 
 stream-start: ## Start the local stream and recorder again

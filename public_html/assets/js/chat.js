@@ -158,6 +158,56 @@
   }
 
   /**
+   * Local calendar day key (YYYY-MM-DD) for a unix timestamp. Day boundaries
+   * follow the browser timezone, the same zone as the visible HH:MM.
+   */
+  function dayKey(posted) {
+    var seconds = Number(posted);
+    if (!isFinite(seconds) || seconds <= 0) {
+      return '';
+    }
+    var date = new Date(seconds * 1000);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    return date.getFullYear() + '-' + pad(date.getMonth() + 1) + '-' + pad(date.getDate());
+  }
+
+  /**
+   * Local day key of the moment the feed is rendered, so a feed that begins
+   * today can omit its label and a page left open past midnight gains it.
+   */
+  function todayKey() {
+    return dayKey(Math.floor(Date.now() / 1000));
+  }
+
+  /**
+   * Absolute day label for the feed separator, in the browser locale: the
+   * long month name, plus the year only when it differs from the current one.
+   */
+  function formatDayLabel(posted) {
+    var seconds = Number(posted);
+    if (!isFinite(seconds) || seconds <= 0) {
+      return '';
+    }
+    var date = new Date(seconds * 1000);
+    if (isNaN(date.getTime())) {
+      return '';
+    }
+    var sameYear = date.getFullYear() === new Date().getFullYear();
+    try {
+      var options = { day: 'numeric', month: 'long' };
+      if (!sameYear) {
+        options.year = 'numeric';
+      }
+      return date.toLocaleDateString(undefined, options);
+    } catch (error) {
+      var label = pad(date.getDate()) + '.' + pad(date.getMonth() + 1);
+      return sameYear ? label : label + '.' + date.getFullYear();
+    }
+  }
+
+  /**
    * Stable 8-colour palette keyed by the author name, so a nickname keeps the
    * same message colour across visits and browsers.
    */
@@ -331,6 +381,116 @@
   }
 
   /**
+   * Neighbouring rendered message, skipping day separators.
+   */
+  function siblingMessage(element, direction) {
+    var node = direction < 0 ? element.previousElementSibling : element.nextElementSibling;
+    while (node && !node.classList.contains('chat-message')) {
+      node = direction < 0 ? node.previousElementSibling : node.nextElementSibling;
+    }
+    return node;
+  }
+
+  /**
+   * Separator element rendered immediately before $element, if any.
+   */
+  function separatorBefore(element) {
+    var node = element.previousElementSibling;
+    return node && node.classList.contains('chat-day-separator') ? node : null;
+  }
+
+  /**
+   * Builds the day separator for the message $element, using the day key and
+   * label recorded at render time.
+   */
+  function createDaySeparator(element) {
+    var separator = document.createElement('div');
+    separator.className = 'chat-day-separator';
+    separator.setAttribute('data-day', element.getAttribute('data-day') || '');
+    separator.textContent = element.getAttribute('data-day-label') || '';
+    return separator;
+  }
+
+  /**
+   * Restores the day separators around one freshly inserted message: exactly
+   * one separator before the first message of each local day. Only the touched
+   * boundaries are reconciled, so a poll never rebuilds the whole feed.
+   */
+  function syncDayBoundaries(element) {
+    var key = element.getAttribute('data-day') || '';
+    if (key === '') {
+      return;
+    }
+    var prev = siblingMessage(element, -1);
+    var next = siblingMessage(element, 1);
+    var previousKey = prev ? prev.getAttribute('data-day') || '' : '';
+
+    var before = separatorBefore(element);
+    if (prev && previousKey === key) {
+      if (before) {
+        before.remove();
+      }
+    } else if (!prev && key === todayKey()) {
+      if (before) {
+        before.remove();
+      }
+    } else {
+      if (before && before.getAttribute('data-day') !== key) {
+        before.remove();
+        before = null;
+      }
+      if (!before) {
+        dom.messages.insertBefore(createDaySeparator(element), element);
+      }
+    }
+
+    if (!next) {
+      return;
+    }
+    var nextKey = next.getAttribute('data-day') || '';
+    var nextBefore = separatorBefore(next);
+    if (nextKey === '' || nextKey === key) {
+      if (nextBefore) {
+        nextBefore.remove();
+      }
+      return;
+    }
+    if (!nextBefore) {
+      dom.messages.insertBefore(createDaySeparator(next), next);
+    }
+  }
+
+  /**
+   * Keeps the first boundary honest: a feed that begins with today's messages
+   * carries no date label, and the label appears when the page is still open
+   * after midnight (or an older message lands at the top).
+   */
+  function syncFeedStart() {
+    var first = dom.messages.firstElementChild;
+    if (!first) {
+      return;
+    }
+    var separator = first.classList.contains('chat-day-separator') ? first : null;
+    var message = separator ? siblingMessage(separator, 1) : first;
+    if (!message || !message.classList.contains('chat-message')) {
+      return;
+    }
+    var key = message.getAttribute('data-day') || '';
+    if (key === '') {
+      return;
+    }
+    if (key === todayKey()) {
+      if (separator) {
+        separator.remove();
+      }
+      return;
+    }
+    if (!separator) {
+      dom.messages.insertBefore(createDaySeparator(message), message);
+    }
+  }
+
+  /**
    * Builds the element for one store record (live message or tombstone).
    */
   function renderMessage(record) {
@@ -343,6 +503,11 @@
     element.setAttribute('data-id', String(record.id));
     element.setAttribute('data-name', record.name ? String(record.name) : 'anonymous');
     element.setAttribute('data-text', normalizeMessageText(record.text));
+    var key = dayKey(record.posted);
+    if (key !== '') {
+      element.setAttribute('data-day', key);
+      element.setAttribute('data-day-label', formatDayLabel(record.posted));
+    }
 
     var head = document.createElement('div');
     head.className = 'chat-message-head';
@@ -412,6 +577,8 @@
     var element = renderMessage(record);
     state.elements[id] = element;
     insertMessageOrdered(element, id);
+    syncDayBoundaries(element);
+    syncFeedStart();
     var quotedText = normalizeMessageText(record.text);
     if (!record.system && quotedText !== '' && !record.deleted && !state.quotedIndex[quotedText]) {
       state.quotedIndex[quotedText] = {
@@ -593,6 +760,8 @@
         state.afterId = id;
       }
     });
+
+    syncFeedStart();
 
     if (added > 0) {
       if (nearBottom) {

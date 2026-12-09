@@ -4,38 +4,22 @@ if (!defined('STREAM_ROUTER')) { http_response_code(404); exit; }
 header('Content-type: application/json; charset=utf-8');
 header('Cache-Control: no-store');
 
-$backend = @file_get_contents(
-        'http://127.0.0.1:9966/views',
-        false,
-        stream_context_create(array('http' => array('timeout' => 0.5)))
-);
-$backendData = json_decode($backend, true);
-if (
-        is_array($backendData) &&
-        isset($backendData['streams']) &&
-        is_array($backendData['streams'])
-) {
-        $main = isset($backendData['streams']['main'])
-                ? (int) $backendData['streams']['main']
-                : 0;
+require_once __DIR__.'/../viewer_count.php';
+
+$backend = viewerBackendCount();
+if ($backend !== null) {
         $response = array(
-                'streams' => array('main' => max(0, $main)),
+                'streams' => array('main' => $backend['count']),
         );
-        if (isset($backendData['updatedAt'])) {
-                $response['updatedAt'] = (int) $backendData['updatedAt'];
+        if ($backend['updated_at'] > 0) {
+                $response['updatedAt'] = $backend['updated_at'];
         }
         echo json_encode($response);
         exit;
 }
 
-$viewerWindow = 60;
-$stateDir = dirname(__DIR__, 2).'/var';
-
-if (!is_dir($stateDir) && !@mkdir($stateDir, 0775, true) && !is_dir($stateDir)) {
-        $stateDir = sys_get_temp_dir();
-}
-
-$stateFile = $stateDir.'/viewers.json';
+$viewerWindow = VIEWER_WINDOW;
+$stateFile = viewerStateFile();
 $views = 0;
 $now = time();
 

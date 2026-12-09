@@ -1,12 +1,12 @@
 # stream.retroscene.org
 
-Seasonal live-stream portal for retroscene demo parties: a single-page live HLS player with chat, live voting, a recordings offcanvas, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a looping test stream, so the live page works locally without production RTMP ingest.
+Seasonal live-stream portal for retroscene demo parties: a single-page live HLS player with chat, live voting, a recordings offcanvas, viewer counter, and a direct-link admin (`/admin`). The Docker setup also runs a local nginx-rtmp sidecar fed by a looping test publisher, so the live page and the `/admin` Stream tab work locally without production RTMP ingest.
 
 ## Stack
 
 - PHP 8.5-FPM
 - nginx
-- ffmpeg (local test HLS stream)
+- ffmpeg + nginx-rtmp (local test ingest and HLS)
 - recorder (hourly fragments; manual cut only from the local host)
 - Docker Compose
 
@@ -26,6 +26,7 @@ includes/                    PHP code above the docroot
   pages/admin.php            admin UI (URL: /admin, no navigation link)
   pages/chat.php             chat JSON API (/api/chat)
   pages/stats.php            viewer counter (/api/stats)
+  viewer_count.php           shared viewer-count read for /api/stats and Stream
   pages/game.php             offline ZEPPELIN RUN shell (/game/)
   pages/game_api.php         game leaderboard API (/api/game)
   pages/voting.php           live-voting API (/api/voting)
@@ -33,6 +34,7 @@ includes/                    PHP code above the docroot
   chat_*.php, game_*.php     token, store and rules modules
   voting_*.php               voting signing, payload checks, state cache
   restream.php               restream settings and state (var/restream/)
+  rtmp_stats.php             nginx-rtmp stat fetch/parse for the /admin Stream tab
 router.php                   dev router for php -S (outside the docroot)
 site-config.php              admin password, event alias + branding overrides (untracked)
 site-config.example.php      template for site-config.php
@@ -45,7 +47,8 @@ deploy/production/           production units, scripts, hls-view-counter patch
 media/mf11.mp4               looping source for the local test stream
 docker/php/                  PHP 8.5-FPM image
 docker/nginx/                nginx image and config
-docker/stream/               ffmpeg image for the looping HLS encoder
+docker/rtmp/                 local nginx-rtmp ingest + stat sidecar
+docker/stream/               ffmpeg publisher for the local RTMP test loop
 docker/recorder/             hourly ffmpeg recorder and local-only record-cut script
 docker/restream/             optional local restream sidecar image
 docker-compose.yml
@@ -98,7 +101,7 @@ ffmpeg -re -i input.mp4 \
   -f flv rtmp://stream.retroscene.org/<app>/<stream-key>
 ```
 
-`-g` and `-keyint_min` must equal the frame rate (30 for 30 fps, 60 for 60 fps) so every second starts with a keyframe. To loop a clip, add `-stream_loop -1` before `-i`. The Docker stack in this repository has no RTMP ingest; publish to production or run your own nginx-rtmp locally.
+`-g` and `-keyint_min` must equal the frame rate (30 for 30 fps, 60 for 60 fps) so every second starts with a keyframe. To loop a clip, add `-stream_loop -1` before `-i`. The Docker stack includes a local nginx-rtmp sidecar (the `rtmp` service, not published to the host); its own test publisher pushes `media/mf11.mp4` into `rtmp://rtmp/live-123/main`.
 
 Verify the produced playlist while publishing:
 
@@ -110,23 +113,26 @@ curl -s https://stream.retroscene.org/hls/main.m3u8 | head
 ## Local test stream
 
 - The `stream` service loops `media/mf11.mp4` (`ffmpeg -stream_loop -1 -re`) and re-encodes it to H.264/AAC.
-- Output is live HLS: 2-second segments, a 6-segment sliding window, written to the shared `hls-data` volume.
-- nginx serves the playlist at `/hls/main.m3u8` and segments at `/hls/segment_*.ts`.
+- It publishes the result to the local `rtmp` sidecar at `rtmp://rtmp/live-123/main`; the entrypoint waits for the sidecar's stat endpoint before starting ffmpeg.
+- The `rtmp` sidecar (Alpine `nginx` + `nginx-mod-rtmp`) writes live HLS: 2-second segments, a 6-segment sliding window, to the shared `hls-data` volume.
+- The local `recorder` also pulls the RTMP stream (`rtmp://rtmp/live-123/main`), so `/admin` → Stream shows a real `Playing` client while it records; production records HLS instead.
+- The main nginx serves the playlist at `/hls/main.m3u8` and segments at `/hls/main-*.ts`.
+- The same sidecar serves `rtmp_stat` on its internal `:8099`; the PHP container reads it as `http://rtmp:8099/stat`, so `/admin` → Stream shows the real publisher locally. The port is not published to the host.
 - The page reads the live URL from `$const['hlsUrl']` (`/hls/main.m3u8`), so the same relative URL works locally and in production.
 - The source is 960×540 and is streamed at native resolution without cropping.
 - Inspect the stream:
 
 ```bash
-docker compose logs -f stream
+docker compose logs -f stream rtmp
 ffprobe http://localhost/hls/main.m3u8
 curl -I http://localhost/hls/main.m3u8
 ```
 
-The production HLS/RTMP ingest is still external; this ffmpeg service is only for local testing.
+The production HLS/RTMP ingest is still external; these containers are only for local testing.
 
 ## Recording control
 
-The `recorder` service continuously records the live HLS stream into a temporary MP4. The current fragment is finalized and a new recording starts automatically **every hour** (`RECORD_INTERVAL=3600` seconds in `.env`; override it if needed).
+The `recorder` service continuously records the live stream into a temporary MP4 (the local stand pulls `rtmp://rtmp/live-123/main`; production records HLS). The current fragment is finalized and a new recording starts automatically **every hour** (`RECORD_INTERVAL=3600` seconds in `.env`; override it if needed).
 
 Manual rotation is available only from the local Docker host:
 
@@ -166,6 +172,10 @@ The live feed can be restreamed to Twitch (or any RTMP target) without transcodi
 
 See `PRODUCTION.md` → 17 for the one-time root install and verification.
 
+## Stream statistics
+
+Production nginx exposes the nginx-rtmp stat XML on a loopback-only server (`127.0.0.1:8099/stat`, `rtmp_stat all;`). `/admin` → Stream reads it when the page loads (`includes/rtmp_stats.php`, 0.5 s timeout, no cache, no PHP XML extension required) and shows Live/Offline, publisher uptime, in/out bitrate and bytes, and the client table; a client without `<publishing/>` is a subscriber labelled `Restream`, `Recorder` or `Playing` from its flashver (green badge, no row background). Only `<live>` sections are read, so VOD playback streams are ignored. `Refresh` reloads the page. An unreachable endpoint renders `Stats endpoint unavailable` and a non-rtmp_stat body renders `Unexpected stats response`. Both the owner and the operator can see the tab; nothing is written. `Playing` rows are RTMP subscribers (the restream or the local recorder), not HLS viewers; the audience count is shown separately as `HLS viewers`, read through `includes/viewer_count.php` from hls-view-counter or the page-ping fallback (the same value as `Live (N)`). The local Docker stand points `RTMP_STAT_URL` at its `rtmp` sidecar (`http://rtmp:8099/stat`), so the tab shows the real test publisher and the recording subscriber; `off`, `none` or `disabled` disables the RTMP part with `Stream statistics are disabled in this environment.`
+
 ## Routes
 
 | URL | Served by |
@@ -173,17 +183,17 @@ See `PRODUCTION.md` → 17 for the one-time root install and verification.
 | `/` | `includes/pages/live.php` (through the `public_html/index.php` router) |
 | `/recordings` | `includes/pages/recordings.php`: 301 to `/` (or `/?file=<name>`); the archive is the offcanvas on `/` |
 | `/api/chat` | `includes/pages/chat.php`: chat history, SSO exchange, online presence, posting |
-| `/admin` | `includes/pages/admin.php`; login and client-side tabs Branding / Recordings / Restream / Voting / Game (+ owner-only Settings); operators sign in through events, edit Branding and have no Settings (direct link only) |
+| `/admin` | `includes/pages/admin.php`; login and client-side tabs Stream / Restream / Recordings / Voting / Game / Branding (+ owner-only Settings); operators sign in through events, edit Branding and have no Settings (direct link only) |
 | `/api/stats` | `includes/pages/stats.php`; prefers `hls-view-counter` at `127.0.0.1:9966`, falls back to page-ping via `stream_vsid` |
 | `/game/` | `includes/pages/game.php`: offline ZEPPELIN RUN game shell (offered by the offline panel) |
 | `/api/game` | `includes/pages/game_api.php`: leaderboard JSON API (`boards`, `start`, `finish`) |
 | `/api/voting` | `includes/pages/voting.php`: cached live-voting state, own votes, vote forwarding (`state`, `mine`, `vote`) |
 | `/rec/<file>` | static recording media from `rec/` above the docroot |
-| `/hls/main.m3u8`, `/hls/segment_*.ts` | generated test stream from the `stream` service |
+| `/hls/main.m3u8`, `/hls/main-*.ts` | generated test stream from the `rtmp` sidecar |
 
 ## Tests
 
-Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game, two voting, one restream) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`, `bash tests/admin_role_test.sh`, `bash tests/restream_supervisor_test.sh`, `bash tests/voting_markup_test.sh`, `bash tests/voting_ui_test.sh`, `bash tests/voting_api_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check; `restream_supervisor_test.sh` needs `ffmpeg`. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
+Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<name>.php` (four chat, three game, two voting, one restream, one rtmp stats, one viewers, e.g. `php tests/viewer_count_test.php`) and the shell suites directly: `ROOT="$PWD" bash tests/game_store_concurrency.sh`, `bash tests/game_api_test.sh`, `bash tests/chat_api_test.sh`, `bash tests/game_smoke.sh`, `bash tests/game_input_test.sh`, `bash tests/offline_panel_test.sh`, `bash tests/router_test.sh`, `bash tests/admin_role_test.sh`, `bash tests/restream_supervisor_test.sh`, `bash tests/voting_markup_test.sh`, `bash tests/voting_ui_test.sh`, `bash tests/voting_api_test.sh`. `game_smoke.sh`, `game_input_test.sh` and `offline_panel_test.sh` drive headless Chromium; `game_smoke.sh` additionally needs Python Pillow (`from PIL import Image`) for its screenshot check; `restream_supervisor_test.sh` needs `ffmpeg`. Shell suites boot `php -S 127.0.0.1:<port> -t public_html router.php`, so the dev router mirrors nginx. Also lint after edits: `find includes public_html -name '*.php' -print0 | xargs -0 -n1 php -l && php -l router.php` and `node --check` on `public_html/assets/js/chat.js`, `public_html/assets/js/live.js`, `public_html/assets/game/game.js`, `public_html/assets/game/leaderboard.js`.
 
 ## Notes
 
@@ -191,4 +201,4 @@ Plain PHP and shell tests live in `tests/`. Run the TAP files with `php tests/<n
 - The in-progress recording is hidden from the list until it is finalized and has not been modified for 5 seconds.
 - Recordings may be named `<prefix>-YYYY-MM-DD-HH-MM.<ext>` or `<prefix>-YYYY-MM-DD-HH-MM-SS.<ext>` to render correctly.
 - The Twitch restream is a separate systemd unit `stream-restream`; it stays off until enabled in `/admin` → Restream. It pulls the local RTMP feed, so nginx-rtmp must keep `allow play 127.0.0.1;`.
-- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, Clear chat and the event alias: an operator is an events user who manages that alias, signs in through events without a password, gets Recordings, Restream, Voting and Game moderation, editable Branding, and no Settings.
+- Change event branding on `/admin` (stored in `site-config.php`); defaults live in `includes/const.php`. The `header` value may contain HTML (up to 1000 characters) and is rendered as-is; `titlePrefix` stays plain text. The optional `icon` (image URL or root-relative path, 32 px high, proportional) and `iconLink` (http(s) target) render a small linked icon before the header; without `icon`, the events favicon is used. Set the admin password in `site-config.php` (copy it from `site-config.example.php`). The Settings tab also holds the chat toggle, Clear chat and the event alias: an operator is an events user who manages that alias, signs in through events without a password, gets Stream, Restream, Recordings, Voting and Game moderation, editable Branding, and no Settings.

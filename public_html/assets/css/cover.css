@@ -1045,6 +1045,27 @@ main.inner.cover {
   padding: .75rem;
 }
 
+.chat-day-separator {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  margin: .35rem 0 .7rem;
+  font-size: .72rem;
+  line-height: 1.2;
+  color: rgba(255, 255, 255, .55);
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.chat-day-separator::before,
+.chat-day-separator::after {
+  content: "";
+  flex: 1 1 0;
+  min-width: .75rem;
+  height: 1px;
+  background-color: rgba(255, 255, 255, .18);
+}
+
 .chat-message {
   margin-bottom: .6rem;
   line-height: 1.35;

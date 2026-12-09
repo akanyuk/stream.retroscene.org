@@ -151,6 +151,9 @@ start_ffmpeg() {
     local args=()
     args=(-hide_banner -loglevel warning -nostdin)
     case "$SOURCE" in
+        rtmp://*|rtmps://*) args+=(-rtmp_flashver restream) ;;
+    esac
+    case "$SOURCE" in
         http://*|https://*) args+=(-re -live_start_index -1) ;;
     esac
     args+=(-i "$SOURCE" -c copy -f flv "$out")
